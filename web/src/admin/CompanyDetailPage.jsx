@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import AdminLoginForm from './AdminLoginForm';
 import BranchForm from './BranchForm';
 import BranchQr from './BranchQr';
@@ -16,7 +16,7 @@ export default function CompanyDetailPage() {
   const { id = '' } = useParams();
   const { data, error, loading, reload } = useAsync(async () => {
     const [company, branches, logins] = await Promise.all([
-      must(supabase.from('companies').select('id,name,category_id,is_active').eq('id', id).single()) ,
+      must(supabase.from('companies').select('id,name,subcategory_id,is_active,subcategories(name,category_id,categories(name))').eq('id', id).single()) ,
       must(supabase.from('branches').select('id,company_id,name,slug,google_place_id,is_active').eq('company_id', id).order('name')),
       // The logins list must not take the whole page down if it fails (e.g. a migration not applied yet).
       must(supabase.rpc('list_business_admins', { p_company_id: id })).then((rows) => ({ rows }), (e) => ({ error: e.message })),
@@ -27,6 +27,18 @@ export default function CompanyDetailPage() {
   const [qr, setQr] = useState(null);
   const [toggling, setToggling] = useState(null);
   const [login, setLogin] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const nfcParam = params.get('nfc');
+
+  // Deep link from the NFC hand-off QR: open that branch's dialog once, then drop the parameter.
+  useEffect(() => {
+    if (!nfcParam || !data) return;
+    const match = data.branches.find((b) => b.id === nfcParam && b.is_active);
+    if (match) setQr(match);
+    const next = new URLSearchParams(params);
+    next.delete('nfc');
+    setParams(next, { replace: true });
+  }, [nfcParam, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading && !data) return <ListSkeleton />;
   if (error || !data) return <ErrorState message={error ?? 'Company not found'} onRetry={reload} />;
@@ -35,7 +47,7 @@ export default function CompanyDetailPage() {
   return (
     <>
       <p className="small" style={{ marginBottom: 8 }}><Link to="/admin/companies">← Companies</Link></p>
-      <PageHead title={company.name} subtitle="Branches each get their own NFC tag, QR code and Google listing.">
+      <PageHead title={company.name} subtitle={`${company.subcategories ? `${company.subcategories.categories?.name ?? '—'} › ${company.subcategories.name} · ` : ''}Branches each get their own NFC tag, QR code and Google listing.`}>
         <div className="row">
           <button type="button" className="btn" onClick={() => setLogin(true)}>Add business login</button>
           <button type="button" className="btn primary" onClick={() => setEditing('new')}>New branch</button>
@@ -62,7 +74,7 @@ export default function CompanyDetailPage() {
       <h2 style={{ margin: '32px 0 12px' }}>Business logins</h2>
       <LoginList logins={logins.rows} error={logins.error} onAdd={() => setLogin(true)} />
 
-      {editing && <BranchForm companyId={company.id} branch={editing === 'new' ? null : editing} onSaved={reload} onClose={() => setEditing(null)} />}
+      {editing && <BranchForm companyId={company.id} categoryId={company.subcategories?.category_id ?? null} branch={editing === 'new' ? null : editing} onSaved={reload} onClose={() => setEditing(null)} />}
       {qr && <BranchQr branch={qr} onClose={() => setQr(null)} />}
       {login && <AdminLoginForm companyId={company.id} companyName={company.name} onCreated={reload} onClose={() => setLogin(false)} />}
       {toggling && (
