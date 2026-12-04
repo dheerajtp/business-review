@@ -124,6 +124,9 @@ export default function FeedbackFormView({ form, draft, onDraft, onSubmit, submi
         <button className="btn primary block" disabled={!draft.rating || submitting}>
           {submitting ? 'Sending…' : draft.rating ? 'Submit feedback' : 'Tap a star to start'}
         </button>
+        {submitting && draft.rating >= 4 && draft.comment.trim() && (
+          <p className="muted small" role="status">Your comment is copied. Paste it on Google.</p>
+        )}
       </div>
     </form>
   );

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import FeedbackFormView from './FeedbackFormView';
-import ThankYou from './ThankYou';
+import { googleReviewUrl } from '../lib/format';
 import { supabase } from '../lib/supabase';
 import { EMPTY_DRAFT } from '../lib/types';
 
@@ -9,7 +9,7 @@ export default function FeedbackPage({ slug }) {
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
-  const [submissionId, setSubmissionId] = useState(null);
+  const [sent, setSent] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -26,6 +26,11 @@ export default function FeedbackPage({ slug }) {
   async function submit() {
     setSubmitting(true);
     setError(null);
+    const toGoogle = draft.rating >= 4;
+    // Copy first, in the click turn: Safari rejects clipboard writes after an await.
+    if (toGoogle && draft.comment.trim()) {
+      try { await navigator.clipboard.writeText(draft.comment.trim()); } catch { /* never block submit */ }
+    }
     const { data, error: e } = await supabase.rpc('submit_feedback', {
       p_slug: slug,
       p_rating: draft.rating,
@@ -38,7 +43,10 @@ export default function FeedbackPage({ slug }) {
       setError(e.code === '22023'
         ? 'Please check your selection and try again'
         : 'We could not send your feedback. Please check your connection and try again.');
-    } else setSubmissionId(data );
+    } else if (toGoogle && load.form.google_place_id) {
+      void supabase.rpc('mark_google_click', { p_id: data });
+      window.location.assign(googleReviewUrl(load.form.google_place_id));
+    } else setSent(true);
   }
 
   if (load.s === 'loading') {
@@ -55,7 +63,9 @@ export default function FeedbackPage({ slug }) {
   if (load.s === 'error') {
     return <div className="center"><div><h1>Couldn't load the form</h1><button type="button" className="btn primary" style={{ marginTop: 16 }} onClick={() => setAttempt((a) => a + 1)}>Try again</button></div></div>;
   }
-  if (submissionId) return <ThankYou form={load.form} draft={draft} submissionId={submissionId} />;
+  if (sent) {
+    return <div className="center"><div><h1>Thank you</h1><p className="muted" style={{ marginTop: 8 }}>Your feedback for {load.form.branch_name} was sent privately to the team.</p></div></div>;
+  }
 
   return <FeedbackFormView slug={slug} form={load.form} draft={draft} onDraft={setDraft} onSubmit={() => void submit()} submitting={submitting} error={error} />;
 }
