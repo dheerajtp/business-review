@@ -12,14 +12,15 @@ export default function CategoryForm({ category, nextOrder, onSaved, onClose }) 
 
   async function save(e) {
     e.preventDefault();
+    e.stopPropagation(); // modal is portaled: don't submit a parent form
     setBusy(true);
     setError(null);
     const row = { name: name.trim(), description: description.trim() || null };
     try {
-      await must(category
+      const rows = await must(category
         ? supabase.from('categories').update(row).eq('id', category.id).select()
         : supabase.from('categories').insert({ ...row, sort_order: nextOrder }).select());
-      onSaved();
+      onSaved(rows?.[0]);
       onClose();
     } catch (err) { setError(taxonomyError(err)); setBusy(false); }
   }

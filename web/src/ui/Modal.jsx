@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+const open = []; // stack of open modals; only the top one reacts to Escape
+
 export default function Modal({ title, onClose, wide, children }) {
   const titleId = useId();
   const box = useRef(null);
@@ -10,13 +12,15 @@ export default function Modal({ title, onClose, wide, children }) {
   onCloseRef.current = onClose;
 
   useEffect(() => {
+    const me = {};
+    open.push(me);
     const previous = document.activeElement ;
     const first = box.current?.querySelector('input,select,textarea') ?? box.current?.querySelector(FOCUSABLE);
     first?.focus();
     document.body.style.overflow = 'hidden';
 
     const onKey = (e) => {
-      if (e.key === 'Escape') return onCloseRef.current();
+      if (e.key === 'Escape') return open[open.length - 1] === me ? onCloseRef.current() : undefined;
       if (e.key !== 'Tab' || !box.current) return;
       const items = [...box.current.querySelectorAll(FOCUSABLE)];
       if (!items.length) return;
@@ -27,7 +31,8 @@ export default function Modal({ title, onClose, wide, children }) {
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
+      open.splice(open.indexOf(me), 1);
+      document.body.style.overflow = open.length ? 'hidden' : '';
       previous?.focus();
     };
   }, []);

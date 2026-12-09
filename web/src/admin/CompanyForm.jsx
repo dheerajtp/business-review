@@ -91,7 +91,7 @@ export default function CompanyForm({ company, categories, subcategories, onSave
           <p className="muted small ckw-note">Optional. Every branch without its own list uses these.</p>
           {kwLoading
             ? <p className="muted small" role="status">Loading keywords…</p>
-            : <KeywordChecklist categoryId={categoryId || null} selectedIds={keywordIds} onChange={setKeywordIds} archivedKeywords={archivedKeywords} disabled={busy} />}
+            : <KeywordChecklist canCreate categoryId={categoryId || null} selectedIds={keywordIds} onChange={setKeywordIds} archivedKeywords={archivedKeywords} disabled={busy} />}
         </div>
         {error && <p className="alert" role="alert">{error}</p>}
         <div className="actions">

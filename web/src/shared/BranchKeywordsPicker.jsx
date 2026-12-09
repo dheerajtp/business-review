@@ -11,7 +11,7 @@ function rpcMessage(error) {
 }
 
 /** Checklist that picks up to 10 library keywords for one branch. Writes only via set_branch_keywords. */
-export default function BranchKeywordsPicker({ branchId, categoryId = null, onSaved }) {
+export default function BranchKeywordsPicker({ branchId, categoryId = null, canCreate = false, onSaved }) {
   const [selected, setSelected] = useState([]); // keyword ids in pick order
   const [archived, setArchived] = useState([]); // rows for selected keywords that are no longer active
   const [loading, setLoading] = useState(true);
@@ -51,7 +51,7 @@ export default function BranchKeywordsPicker({ branchId, categoryId = null, onSa
 
   return (
     <div className="bkw">
-      <KeywordChecklist categoryId={categoryId} selectedIds={selected} onChange={(ids) => { setStatus(null); setSelected(ids); }} archivedKeywords={archived} />
+      <KeywordChecklist canCreate={canCreate} categoryId={categoryId} selectedIds={selected} onChange={(ids) => { setStatus(null); setSelected(ids); }} archivedKeywords={archived} />
       <div className="bkw-foot">
         <button type="button" className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save keywords'}</button>
         {status && <span className={status.ok ? 'small bkw-ok' : 'alert'} role={status.ok ? 'status' : 'alert'}>{status.text}</span>}
