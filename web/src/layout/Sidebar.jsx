@@ -17,7 +17,9 @@ const BUSINESS = [
 export default function Sidebar({ open, collapsed, onToggleCollapse, onNavigate }) {
   const auth = useAuth();
   const { newCount, newLow } = useNewFeedback();
-  const groups = auth.profile?.role === 'super_admin' ? SUPER : BUSINESS;
+  const groups = auth.profile?.role === 'super_admin' ? SUPER
+    : auth.profile?.branch_id ? [BUSINESS[0], ['Set up', [...BUSINESS[1][1], ['/business/branch', 'My branch', 'companies', false]]]]
+    : BUSINESS;
 
   return (
     <aside className={`sidebar${open ? ' open' : ''}`} id="sidebar" aria-label="Main">

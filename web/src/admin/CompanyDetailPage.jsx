@@ -26,7 +26,7 @@ export default function CompanyDetailPage() {
   const [editing, setEditing] = useState(null);
   const [qr, setQr] = useState(null);
   const [toggling, setToggling] = useState(null);
-  const [login, setLogin] = useState(false);
+  const [login, setLogin] = useState(false); // false | { branchId?, branchName?, branch? }
   const [params, setParams] = useSearchParams();
   const nfcParam = params.get('nfc');
 
@@ -49,7 +49,7 @@ export default function CompanyDetailPage() {
       <p className="small" style={{ marginBottom: 8 }}><Link to="/admin/companies">← Companies</Link></p>
       <PageHead title={company.name} subtitle={`${company.subcategories ? `${company.subcategories.categories?.name ?? '—'} › ${company.subcategories.name} · ` : ''}Branches each get their own NFC tag, QR code and Google listing.`}>
         <div className="row">
-          <button type="button" className="btn" onClick={() => setLogin(true)}>Add business login</button>
+          <button type="button" className="btn" onClick={() => setLogin({})}>Add business login</button>
           <button type="button" className="btn primary" onClick={() => setEditing('new')}>New branch</button>
         </div>
       </PageHead>
@@ -72,11 +72,15 @@ export default function CompanyDetailPage() {
       </div>
 
       <h2 style={{ margin: '32px 0 12px' }}>Business logins</h2>
-      <LoginList logins={logins.rows} error={logins.error} onAdd={() => setLogin(true)} />
+      <LoginList logins={logins.rows} error={logins.error} onAdd={() => setLogin({})} />
 
-      {editing && <BranchForm companyId={company.id} categoryId={company.subcategories?.category_id ?? null} branch={editing === 'new' ? null : editing} onSaved={reload} onClose={() => setEditing(null)} />}
+      {editing && <BranchForm companyId={company.id} categoryId={company.subcategories?.category_id ?? null} branch={editing === 'new' ? null : editing} onSaved={(row) => { reload(); if (row) setLogin({ branchId: row.id, branchName: row.name, branch: row }); }} onClose={() => setEditing(null)} />}
       {qr && <BranchQr branch={qr} onClose={() => setQr(null)} />}
-      {login && <AdminLoginForm companyId={company.id} companyName={company.name} onCreated={reload} onClose={() => setLogin(false)} />}
+      {login && <AdminLoginForm companyId={company.id} companyName={company.name}
+        branches={[...branches, ...(login.branch && !branches.some((b) => b.id === login.branch.id) ? [login.branch] : [])].filter((b) => b.is_active)}
+        initialBranchId={login.branchId ?? ''}
+        intro={login.branchName ? `Create a login for ${login.branchName}? You can skip this.` : undefined}
+        onCreated={reload} onClose={() => setLogin(false)} />}
       {toggling && (
         <ConfirmDialog
           title={toggling.is_active ? `Archive ${toggling.name}?` : `Restore ${toggling.name}?`}

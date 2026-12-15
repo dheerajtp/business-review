@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import KeywordForm from './KeywordForm';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import EmptyState from '../ui/EmptyState';
@@ -8,25 +8,48 @@ import PageHead from '../ui/PageHead';
 import { must, supabase } from '../lib/db';
 import { useAsync } from '../lib/useAsync';
 
+const PAGE_SIZE = 10;
+
 export default function KeywordsPage() {
-  const kws = useAsync(() => must(supabase.from('keywords').select('id,label,category_id,is_active,sort_order,categories(name)')), []);
-  const cats = useAsync(() => must(supabase.from('categories').select('id,name,is_active,sort_order')), []);
   const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
   const [filter, setFilter] = useState('all'); // all | general | archived | <category id>
+  const [page, setPage] = useState(0);
+  const kws = useAsync(async () => {
+    let q = supabase.from('keywords').select('id,label,category_id,is_active,sort_order,categories(name)', { count: 'exact' });
+    if (debounced) q = q.ilike('label', `%${debounced.replace(/[\\%_]/g, '\\$&')}%`);
+    if (filter === 'archived') q = q.eq('is_active', false);
+    else if (filter === 'general') q = q.eq('is_active', true).is('category_id', null);
+    else if (filter !== 'all') q = q.eq('is_active', true).eq('category_id', filter);
+    const { data, error, count } = await q
+      .order('is_active', { ascending: false }).order('sort_order').order('label')
+      .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
+    if (error) throw new Error(error.message);
+    return { rows: data, total: count };
+  }, [debounced, filter, page]);
+  const maxOrder = useAsync(() => must(supabase.from('keywords').select('sort_order').order('sort_order', { ascending: false }).limit(1)), []);
+  const cats = useAsync(() => must(supabase.from('categories').select('id,name,is_active,sort_order')), []);
   const [editing, setEditing] = useState(null); // { row: object|null }
   const [toggling, setToggling] = useState(null);
 
-  const rows = kws.data ?? [];
-  const q = search.trim().toLowerCase();
-  const shown = rows
-    .filter((r) => (q ? r.label.toLowerCase().includes(q) : true))
-    .filter((r) => {
-      if (filter === 'archived') return !r.is_active;
-      if (filter === 'all') return true;
-      return r.is_active && (filter === 'general' ? r.category_id === null : r.category_id === filter);
-    })
-    .sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.sort_order - b.sort_order || a.label.localeCompare(b.label));
-  const nextOrder = rows.length ? Math.max(...rows.map((r) => r.sort_order ?? 0)) + 1 : 1;
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebounced(search.trim());
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const rows = kws.data?.rows ?? [];
+  const total = kws.data?.total ?? 0;
+  useEffect(() => {
+    if (kws.data && kws.data.rows.length === 0 && page > 0) setPage((p) => p - 1);
+  }, [kws.data, page]);
+
+  const reloadAll = () => { kws.reload(); maxOrder.reload(); };
+  const nextOrder = (maxOrder.data?.[0]?.sort_order ?? 0) + 1;
+  const from = page * PAGE_SIZE + 1;
+  const to = Math.min(total, from + PAGE_SIZE - 1);
   const catList = [...(cats.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
@@ -36,7 +59,7 @@ export default function KeywordsPage() {
       </PageHead>
       <div className="kwl-bar">
         <input className="input" type="search" aria-label="Search keywords" placeholder="Search keywords" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className="select" aria-label="Filter keywords" value={filter} onChange={(e) => setFilter(e.target.value)}>
+        <select className="select" aria-label="Filter keywords" value={filter} onChange={(e) => { setFilter(e.target.value); setPage(0); }}>
           <option value="all">All</option>
           <option value="general">General</option>
           {catList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -45,11 +68,11 @@ export default function KeywordsPage() {
       </div>
       {kws.loading && !kws.data && <ListSkeleton />}
       {kws.error && <ErrorState message={kws.error} onRetry={kws.reload} />}
-      {kws.data && shown.length === 0 && (
-        <EmptyState title={rows.length ? 'No matching keywords' : 'No keywords yet'} hint={rows.length ? 'Try a different search or filter.' : 'Add short tags customers can tap, such as Friendly staff.'} />
+      {kws.data && rows.length === 0 && (
+        <EmptyState title={total === 0 && !debounced && filter === 'all' ? 'No keywords yet' : 'No matching keywords'} hint={total === 0 && !debounced && filter === 'all' ? 'Add short tags customers can tap, such as Friendly staff.' : 'Try a different search or filter.'} />
       )}
       <div className="list">
-        {shown.map((r) => (
+        {rows.map((r) => (
           <div key={r.id} className={`item${r.is_active ? '' : ' dim'}`}>
             <div className="kwl-main">
               <span className="title">{r.label}</span>
@@ -63,8 +86,16 @@ export default function KeywordsPage() {
           </div>
         ))}
       </div>
+      {total > PAGE_SIZE && (
+        <div className="kwl-pager">
+          <button type="button" className="btn sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</button>
+          <span className="muted small">{`Showing ${from}–${to} of ${total}`}</span>
+          <button type="button" className="btn sm" disabled={to >= total} onClick={() => setPage((p) => p + 1)}>Next</button>
+        </div>
+      )}
+      {total > 0 && total <= PAGE_SIZE && <p className="muted small">{total} {total === 1 ? 'keyword' : 'keywords'}</p>}
 
-      {editing && <KeywordForm keyword={editing.row} categories={cats.data ?? []} nextOrder={nextOrder} onSaved={kws.reload} onClose={() => setEditing(null)} />}
+      {editing && <KeywordForm keyword={editing.row} categories={cats.data ?? []} nextOrder={nextOrder} onSaved={reloadAll} onClose={() => setEditing(null)} />}
       {toggling && (
         <ConfirmDialog
           title={toggling.is_active ? `Archive ${toggling.label}?` : `Restore ${toggling.label}?`}
@@ -73,7 +104,7 @@ export default function KeywordsPage() {
           onClose={() => setToggling(null)}
           onConfirm={async () => {
             await must(supabase.from('keywords').update({ is_active: !toggling.is_active }).eq('id', toggling.id).select());
-            kws.reload();
+            reloadAll();
           }}
         />
       )}

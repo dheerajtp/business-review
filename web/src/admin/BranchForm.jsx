@@ -17,10 +17,10 @@ export default function BranchForm({ companyId, categoryId = null, branch, onSav
     setError(null);
     const row = { name: name.trim(), google_place_id: placeId.trim() };
     try {
-      await must(branch
+      const rows = await must(branch
         ? supabase.from('branches').update(row).eq('id', branch.id).select()
         : supabase.from('branches').insert({ ...row, company_id: companyId }).select());
-      onSaved();
+      onSaved(branch ? undefined : rows[0]);
       onClose();
     } catch (err) { setError(errorMessage(err)); setBusy(false); }
   }

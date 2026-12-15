@@ -1884,6 +1884,112 @@ do $$ begin
 end $$;
 delete from ai_models;
 
+\echo '--- branch logins: profile checks, RLS narrowing, keyword guards, list RPC'
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000b3', 'leafmain@x');
+insert into profiles (user_id, role, company_id, branch_id) values
+  ('00000000-0000-0000-0000-0000000000b3', 'business_admin', '20000000-0000-0000-0000-000000000003',
+   '30000000-0000-0000-0000-000000000003');
+do $$ begin
+  begin update profiles set branch_id = '30000000-0000-0000-0000-000000000001'
+    where user_id = '00000000-0000-0000-0000-0000000000b3';
+    raise exception 'FAIL branch of other company'; exception when sqlstate '23514' then
+      assert sqlerrm = 'branch does not belong to company', 'branch/company message, got ' || sqlerrm; end;
+  begin update profiles set branch_id = '30000000-0000-0000-0000-000000000001'
+    where user_id = '00000000-0000-0000-0000-0000000000a1';
+    raise exception 'FAIL super admin with branch'; exception when check_violation then null; end;
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+do $$ begin
+  assert (select branch_name from list_business_admins('20000000-0000-0000-0000-000000000003')
+          where user_id = '00000000-0000-0000-0000-0000000000b3') = 'Leaf Main', 'list shows branch name';
+  assert (select branch_id from list_business_admins('20000000-0000-0000-0000-000000000001')) is null,
+    'company-wide login has no branch';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b3', 'authenticated');
+do $$ begin
+  assert current_branch_id() = '30000000-0000-0000-0000-000000000003', 'helper returns own branch';
+  assert (select count(*) from branches) = 1, 'branch login sees only its branch';
+  assert not exists (select 1 from feedback_submissions where branch_id <> '30000000-0000-0000-0000-000000000003'),
+    'branch login sees only its feedback';
+  assert not exists (select 1 from branch_keywords where branch_id <> '30000000-0000-0000-0000-000000000003'),
+    'branch login sees only its picks';
+  begin perform set_branch_keywords('30000000-0000-0000-0000-000000000004', '{}'::uuid[]);
+    raise exception 'FAIL branch login writes sibling branch'; exception when sqlstate '42501' then
+      assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
+  begin perform set_company_keywords('20000000-0000-0000-0000-000000000003', '{}'::uuid[]);
+    raise exception 'FAIL branch login writes company picks'; exception when sqlstate '42501' then
+      assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
+  -- own branch is allowed; roll the write back so later state is unchanged
+  begin perform set_branch_keywords('30000000-0000-0000-0000-000000000003', '{}'::uuid[]);
+    raise exception 'own-branch-ok'; exception when raise_exception then
+      assert sqlerrm = 'own-branch-ok', 'own branch write failed: ' || sqlerrm; end;
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1', 'authenticated');
+do $$ begin
+  assert current_branch_id() is null, 'company-wide login has no branch';
+  assert (select count(*) from branches) = 1, 'company-wide login still sees its company branches';
+end $$;
+reset role;
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000b3';
+do $$ begin
+  assert not exists (select 1 from profiles where user_id = '00000000-0000-0000-0000-0000000000b3'), 'cleanup';
+end $$;
+
+\echo '--- update_my_branch: branch login edits own branch only'
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000b4', 'leafmain2@x');
+insert into profiles (user_id, role, company_id, branch_id) values
+  ('00000000-0000-0000-0000-0000000000b4', 'business_admin', '20000000-0000-0000-0000-000000000003',
+   '30000000-0000-0000-0000-000000000003');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b4', 'authenticated');
+do $$ begin
+  perform update_my_branch('  Leaf Main 2 ', ' PLACE_NEW ');
+  begin perform update_my_branch('   ', 'PLACE_NEW');
+    raise exception 'FAIL empty name'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid name', 'invalid name message, got ' || sqlerrm; end;
+  begin perform update_my_branch(repeat('x', 121), 'PLACE_NEW');
+    raise exception 'FAIL 121-char name'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid name', 'invalid name message, got ' || sqlerrm; end;
+  begin perform update_my_branch('Leaf Main 2', '');
+    raise exception 'FAIL empty place id'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid place id', 'invalid place id message, got ' || sqlerrm; end;
+end $$;
+reset role;
+do $$ begin
+  assert (select name = 'Leaf Main 2' and google_place_id = 'PLACE_NEW' and slug = 'leaf1' and is_active
+          from branches where id = '30000000-0000-0000-0000-000000000003'), 'own branch updated, slug/is_active kept';
+  assert (select name = 'Leaf Annex' and google_place_id = 'PLACE_LEAF2' and slug = 'leaf2' and is_active
+          from branches where id = '30000000-0000-0000-0000-000000000004'), 'sibling branch untouched';
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1', 'authenticated');
+do $$ begin
+  begin perform update_my_branch('X', 'Y');
+    raise exception 'FAIL company-wide login update_my_branch'; exception when sqlstate '42501' then
+      assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+do $$ begin
+  begin perform update_my_branch('X', 'Y');
+    raise exception 'FAIL super admin update_my_branch'; exception when sqlstate '42501' then
+      assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000dead', 'authenticated');
+do $$ begin
+  begin perform update_my_branch('X', 'Y');
+    raise exception 'FAIL no-profile update_my_branch'; exception when sqlstate '42501' then
+      assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
+end $$;
+reset role;
+update branches set name = 'Leaf Main', google_place_id = 'PLACE_LEAF1'
+  where id = '30000000-0000-0000-0000-000000000003';
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000b4';
+do $$ begin
+  assert not exists (select 1 from profiles where user_id = '00000000-0000-0000-0000-0000000000b4'), 'cleanup';
+end $$;
+
 \echo '--- user without profile sees nothing'
 select pg_temp.as_user('00000000-0000-0000-0000-00000000dead', 'authenticated');
 do $$ begin

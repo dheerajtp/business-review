@@ -9,7 +9,7 @@ export default function ProfileMenu() {
   const auth = useAuth();
   useDismiss(box, open, () => setOpen(false));
   const initials = (auth.email ?? '?').slice(0, 2).toUpperCase();
-  const role = auth.profile?.role === 'super_admin' ? 'Super admin' : 'Business admin';
+  const role = auth.profile?.role === 'super_admin' ? 'Super admin' : auth.profile?.branch_id ? 'Branch admin' : 'Business admin';
 
   return (
     <div className="menu-wrap" ref={box}>
