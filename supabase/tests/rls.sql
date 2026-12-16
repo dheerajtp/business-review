@@ -2548,16 +2548,37 @@ begin
   assert (select count(*) from list_activity(p_limit => null)) = least(50, (select count(*) from activity_log)
     + (select count(*) from payment_activity)), 'null limit = 50';
   assert (select count(*) from list_activity(p_limit => 100000)) <= 200, 'limit clamped down to 200';
-  assert not exists (select 1 from list_activity(p_company_id => d, p_before => pat, p_limit => 200) l where l.at >= pat),
+  assert not exists (select 1 from list_activity(p_company_id => d, p_before => pat, p_limit => 200) l where l.at > pat),
     'before filter';
   assert not exists (select 1 from list_activity(p_company_id => d, p_before => pat, p_limit => 200) l
-    where l.entity in ('payment') or l.action = 'deleted'), 'before excludes the later rows';
+    where l.action = 'deleted'), 'before excludes the later rows';
+  assert exists (select 1 from list_activity(p_company_id => d, p_before => pat, p_limit => 200) l
+    where l.entity = 'payment'), 'before is inclusive';
   assert not exists (
     select 1 from (select l.at, lag(l.at) over (order by n) as prev
                    from list_activity(p_limit => 200) with ordinality as l(id, at, entity, entity_id, action, actor_email,
                      company_id, company_name, entity_name, details, n)) s
     where s.at > s.prev), 'newest first';
   assert (select l.entity from list_activity(p_company_id => d) l limit 1) = 'company', 'newest is the delete';
+end $$;
+reset role;
+
+\echo '--- list_activity: inclusive cursor returns rows sharing created_at'
+insert into activity_log (id, entity, entity_id, company_id, action, created_at) values
+  ('20000000-0000-0000-0000-0000000000e1', 'login', null, '20000000-0000-0000-0000-0000000000d1', 'edited', '2000-01-01 00:00:00+00'),
+  ('20000000-0000-0000-0000-0000000000e2', 'login', null, '20000000-0000-0000-0000-0000000000d1', 'edited', '2000-01-01 00:00:00+00');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+do $$
+declare
+  ts constant timestamptz := '2000-01-01 00:00:00+00';
+  first_row record;
+begin
+  assert (select count(*) from list_activity(p_before => ts, p_limit => 200)) = 2, 'p_before = ts returns both tied rows';
+  select * into first_row from list_activity(p_before => ts, p_limit => 1);
+  assert (select count(distinct id) from (
+    select id from list_activity(p_before => ts, p_limit => 1)
+    union all
+    select id from list_activity(p_before => first_row.at, p_limit => 2)) u) = 2, 'page 2 from the first row at re-includes the tied sibling';
 end $$;
 reset role;
 

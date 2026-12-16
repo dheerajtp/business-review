@@ -32,7 +32,7 @@ export default function ActivityPage() {
 
   const loadMore = async () => {
     setMore(true);
-    try { const r = await fetchRows(rows[rows.length - 1].at); setRows((p) => [...p, ...r]); }
+    try { const r = await fetchRows(rows[rows.length - 1].at); const seen = new Set(rows.map((x) => x.id)); setRows((p) => [...p, ...r.filter((x) => !seen.has(x.id))]); }
     catch (e) { setError(errorMessage(e)); }
     finally { setMore(false); }
   };

@@ -7,7 +7,7 @@ export const googleReviewUrl = (placeId) =>
 export const feedbackUrl = (slug) => `${window.location.origin}/f/${slug}`;
 
 export const errorMessage = (e) =>
-  e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e ).message) : 'Something went wrong';
+  (typeof e === 'object' && e && e.message ? String(e.message) : '') || 'Something went wrong';
 
 const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' });
 export function timeAgo(iso) {
