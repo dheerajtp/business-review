@@ -2147,6 +2147,10 @@ do $$ begin
       assert sqlerrm = 'subscription inactive', 'unpaid message, got ' || sqlerrm; end;
 end $$;
 reset role;
+do $$ begin
+  assert get_review_context('leaf3', '{}'::uuid[]) is null, 'unpaid branch: no review context (generate-review 404)';
+  assert get_review_context('leaf1', '{}'::uuid[]) is not null, 'paid branch still has a review context';
+end $$;
 do $$
 declare t date := (now() at time zone 'Asia/Kolkata')::date;
 begin
