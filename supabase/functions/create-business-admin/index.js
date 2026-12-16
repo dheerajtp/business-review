@@ -34,12 +34,14 @@ Deno.serve(async (req) => {
   if (typeof password !== "string" || password.length < 8 || password.length > 72) return json({ error: "Password must be 8-72 characters" }, 400);
   if (typeof company_id !== "string" || !UUID.test(company_id)) return json({ error: "Valid company required" }, 400);
 
-  const { data: company } = await admin.from("companies").select("id").eq("id", company_id).maybeSingle();
+  const { data: company } = await admin.from("companies").select("id,name").eq("id", company_id).maybeSingle();
   if (!company) return json({ error: "Company not found" }, 404);
 
+  let branch = null;
   if (branch_id != null) {
     if (typeof branch_id !== "string" || !UUID.test(branch_id)) return json({ error: "Valid branch required" }, 400);
-    const { data: branch } = await admin.from("branches").select("id,company_id").eq("id", branch_id).maybeSingle();
+    const { data } = await admin.from("branches").select("id,name,company_id").eq("id", branch_id).maybeSingle();
+    branch = data;
     if (!branch) return json({ error: "Branch not found" }, 404);
     if (branch.company_id !== company_id) return json({ error: "Branch does not belong to this company" }, 400);
   }
@@ -57,5 +59,14 @@ Deno.serve(async (req) => {
     await admin.auth.admin.deleteUser(created.user.id);
     return json({ error: "Could not create profile" }, 500);
   }
+
+  // Audit entry; the user and profile already exist, so a failed log must not fail the request.
+  const { error: logErr } = await admin.from("activity_log").insert({
+    entity: "login", action: "created", entity_id: created.user.id, entity_name: email,
+    company_id, company_name: company.name,
+    actor_id: caller.user.id, actor_email: caller.user.email,
+    details: { email, branch_id: branch_id ?? null, branch_name: branch?.name ?? null },
+  });
+  if (logErr) console.error("activity_log insert failed", logErr.message);
   return json({ user_id: created.user.id, email });
 });

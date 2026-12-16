@@ -669,3 +669,9 @@ button.rank-row:hover { background: var(--bg); }
 /* aim- admin AI models */
 .aim-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .aim-add .input { flex: 1 1 160px; min-width: 0; }
+
+/* Subscription reminder banner */
+.sub-banner { display: flex; gap: var(--s3); justify-content: space-between; align-items: flex-start; margin: var(--s3) var(--s4) 0; }
+.sub-banner p { margin: 0; }
+.sub-banner.warn { background: var(--warn-soft); color: var(--warn-ink); }
+.sub-banner a { color: inherit; text-decoration: underline; }

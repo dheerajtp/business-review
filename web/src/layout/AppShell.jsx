@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
+import SubscriptionBanner from './SubscriptionBanner';
 import NewFeedbackProvider from '../notify/NewFeedbackProvider';
 
 const KEY = 'sidebar-collapsed';
@@ -36,6 +37,7 @@ export default function AppShell() {
         {open && <div className="scrim" onClick={() => setOpen(false)} />}
         <div className="content">
           <TopBar menuOpen={open} onMenu={() => setOpen(!open)} />
+          <SubscriptionBanner />
           <main className="main"><Outlet /></main>
         </div>
       </div>

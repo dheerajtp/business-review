@@ -92,6 +92,13 @@ insert into companies (id, name, subcategory_id) values
 insert into branches (id, company_id, name, slug, google_place_id) values
   ('30000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'Brew MG Road', 'brew1', 'PLACE_BREW'),
   ('30000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002', 'Silk Mall', 'silk1', 'PLACE_SILK');
+-- Fixture payments: every fixture branch is paid (no payment = submit_feedback refuses with 55000).
+insert into payments (id, company_id, amount, start_date, end_date) values
+  ('70000000-0000-0000-0000-0000000000f1', '20000000-0000-0000-0000-000000000001', 1, '2000-01-01', '2999-12-31'),
+  ('70000000-0000-0000-0000-0000000000f2', '20000000-0000-0000-0000-000000000002', 1, '2000-01-01', '2999-12-31');
+insert into payment_branches (payment_id, branch_id) values
+  ('70000000-0000-0000-0000-0000000000f1', '30000000-0000-0000-0000-000000000001'),
+  ('70000000-0000-0000-0000-0000000000f2', '30000000-0000-0000-0000-000000000002');
 insert into profiles (user_id, role, company_id) values
   ('00000000-0000-0000-0000-0000000000a1', 'super_admin', null),
   ('00000000-0000-0000-0000-0000000000b1', 'business_admin', '20000000-0000-0000-0000-000000000001'),
@@ -522,6 +529,11 @@ insert into companies (id, name, subcategory_id) values
 insert into branches (id, company_id, name, slug, google_place_id) values
   ('30000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000003', 'Leaf Main', 'leaf1', 'PLACE_LEAF1'),
   ('30000000-0000-0000-0000-000000000004', '20000000-0000-0000-0000-000000000003', 'Leaf Annex', 'leaf2', 'PLACE_LEAF2');
+insert into payments (id, company_id, amount, start_date, end_date) values
+  ('70000000-0000-0000-0000-0000000000f3', '20000000-0000-0000-0000-000000000003', 1, '2000-01-01', '2999-12-31');
+insert into payment_branches (payment_id, branch_id) values
+  ('70000000-0000-0000-0000-0000000000f3', '30000000-0000-0000-0000-000000000003'),
+  ('70000000-0000-0000-0000-0000000000f3', '30000000-0000-0000-0000-000000000004');
 
 \echo '--- set_company_keywords: super admin, replace, ordering, duplicates, cap, unknown/archived'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
@@ -1990,6 +2002,301 @@ do $$ begin
   assert not exists (select 1 from profiles where user_id = '00000000-0000-0000-0000-0000000000b4'), 'cleanup';
 end $$;
 
+\echo '--- payments: a temporary Leaf Co branch (leaf3) with no payment, and a branch login for it'
+insert into branches (id, company_id, name, slug, google_place_id) values
+  ('30000000-0000-0000-0000-000000000005', '20000000-0000-0000-0000-000000000003', 'Leaf Kiosk', 'leaf3', 'PLACE_LEAF3');
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000b5', 'leafkiosk@x');
+insert into profiles (user_id, role, company_id, branch_id) values
+  ('00000000-0000-0000-0000-0000000000b5', 'business_admin', '20000000-0000-0000-0000-000000000003',
+   '30000000-0000-0000-0000-000000000005');
+
+\echo '--- record/update/delete_payment: validation (22023), unknown company/payment (P0002)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+do $$
+declare
+  t date := (now() at time zone 'Asia/Kolkata')::date;
+  leaf constant uuid := '20000000-0000-0000-0000-000000000003';
+  b3 constant uuid[] := array['30000000-0000-0000-0000-000000000005']::uuid[];
+begin
+  begin perform record_payment(leaf, 0, 'INR', t, t, 'cash', null, null, b3);
+    raise exception 'FAIL amount 0'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid amount', 'amount 0 message, got ' || sqlerrm; end;
+  begin perform record_payment(leaf, 0.004, 'INR', t, t, 'cash', null, null, b3);
+    raise exception 'FAIL amount rounds to 0'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid amount', 'rounded amount message, got ' || sqlerrm; end;
+  begin perform record_payment(leaf, 10000000000, 'INR', t, t, 'cash', null, null, b3);
+    raise exception 'FAIL amount too big'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid amount', 'big amount message, got ' || sqlerrm; end;
+  begin perform record_payment(leaf, 10, 'XYZ', t, t, 'cash', null, null, b3);
+    raise exception 'FAIL bad currency'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid currency', 'currency message, got ' || sqlerrm; end;
+  begin perform record_payment(leaf, 10, 'INR', t, t, 'paypal', null, null, b3);
+    raise exception 'FAIL bad method'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid method', 'method message, got ' || sqlerrm; end;
+  begin perform record_payment(leaf, 10, 'INR', t, t - 1, 'cash', null, null, b3);
+    raise exception 'FAIL end before start'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid dates', 'dates message, got ' || sqlerrm; end;
+  begin perform record_payment(leaf, 10, 'INR', null, t, 'cash', null, null, b3);
+    raise exception 'FAIL null start'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid dates', 'null date message, got ' || sqlerrm; end;
+  begin perform record_payment(leaf, 10, 'INR', t, t, 'cash', repeat('x', 101), null, b3);
+    raise exception 'FAIL reference > 100'; exception when sqlstate '22023' then
+      assert sqlerrm = 'text too long', 'reference message, got ' || sqlerrm; end;
+  begin perform record_payment(leaf, 10, 'INR', t, t, 'cash', null, repeat('x', 1001), b3);
+    raise exception 'FAIL note > 1000'; exception when sqlstate '22023' then
+      assert sqlerrm = 'text too long', 'note message, got ' || sqlerrm; end;
+  begin perform record_payment(leaf, 10, 'INR', t, t, 'cash', null, null, '{}'::uuid[]);
+    raise exception 'FAIL empty branch list'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid branches', 'empty branches message, got ' || sqlerrm; end;
+  begin perform record_payment(leaf, 10, 'INR', t, t, 'cash', null, null, null);
+    raise exception 'FAIL null branch list'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid branches', 'null branches message, got ' || sqlerrm; end;
+  begin perform record_payment(leaf, 10, 'INR', t, t, 'cash', null, null,
+      b3 || '30000000-0000-0000-0000-000000000001'::uuid);
+    raise exception 'FAIL branch of another company'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid branches', 'foreign branch message, got ' || sqlerrm; end;
+  begin perform record_payment(gen_random_uuid(), 10, 'INR', t, t, 'cash', null, null, b3);
+    raise exception 'FAIL unknown company'; exception when sqlstate 'P0002' then
+      assert sqlerrm = 'unknown company', 'unknown company message, got ' || sqlerrm; end;
+  begin perform update_payment(gen_random_uuid(), 10, 'INR', t, t, 'cash', null, null, b3);
+    raise exception 'FAIL update unknown payment'; exception when sqlstate 'P0002' then
+      assert sqlerrm = 'unknown payment', 'unknown payment message, got ' || sqlerrm; end;
+  begin perform delete_payment(gen_random_uuid());
+    raise exception 'FAIL delete unknown payment'; exception when sqlstate 'P0002' then
+      assert sqlerrm = 'unknown payment', 'unknown payment message, got ' || sqlerrm; end;
+  assert not exists (select 1 from payment_branches where branch_id = b3[1]), 'rejected calls stored no payment';
+  assert not exists (select 1 from payment_activity where company_id = leaf), 'rejected calls logged nothing';
+end $$;
+reset role;
+
+\echo '--- record/update/delete_payment: super admin; one activity row each with snapshots; log survives delete'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+do $$
+declare
+  t date := (now() at time zone 'Asia/Kolkata')::date;
+  leaf constant uuid := '20000000-0000-0000-0000-000000000003';
+  v uuid;
+  a record;
+begin
+  -- trimmed text, empty note stored as null, amount rounded, duplicate branch ids merged
+  v := record_payment(leaf, 1234.567, 'AED', t, t + 30, 'upi', '  REF-1  ', '   ',
+    array['30000000-0000-0000-0000-000000000005', '30000000-0000-0000-0000-000000000005']::uuid[]);
+  assert (select amount = 1234.57 and currency = 'AED' and start_date = t and end_date = t + 30 and method = 'upi'
+                 and reference = 'REF-1' and note is null and company_id = leaf
+                 and created_by = '00000000-0000-0000-0000-0000000000a1'
+          from payments p where p.id = v), 'recorded fields';
+  assert (select array_agg(branch_id) from payment_branches where payment_id = v)
+         = array['30000000-0000-0000-0000-000000000005']::uuid[], 'one covered branch';
+  select * into a from payment_activity where payment_id = v;
+  assert a.action = 'created' and a.company_id = leaf and a.actor_id = '00000000-0000-0000-0000-0000000000a1'
+         and a.actor_email = 'super@x', 'created entry with actor';
+  assert a.details->'before' = 'null'::jsonb, 'created has no before';
+  assert a.details->'after' = jsonb_build_object('amount', 1234.57, 'currency', 'AED', 'start_date', t,
+    'end_date', t + 30, 'method', 'upi', 'reference', 'REF-1', 'note', null,
+    'branch_ids', jsonb_build_array('30000000-0000-0000-0000-000000000005')), 'created snapshot, got ' || (a.details->'after')::text;
+
+  -- update replaces fields and the branch set (sorted in the snapshot)
+  perform update_payment(v, 500, 'INR', t - 1, t + 10, 'cash', '', ' renewed ',
+    array['30000000-0000-0000-0000-000000000005', '30000000-0000-0000-0000-000000000003']::uuid[]);
+  assert (select amount = 500 and currency = 'INR' and start_date = t - 1 and end_date = t + 10 and method = 'cash'
+                 and reference is null and note = 'renewed' and updated_at >= created_at
+          from payments p where p.id = v), 'updated fields';
+  assert (select array_agg(branch_id order by branch_id) from payment_branches where payment_id = v)
+         = array['30000000-0000-0000-0000-000000000003', '30000000-0000-0000-0000-000000000005']::uuid[],
+         'branch set replaced';
+  begin perform update_payment(v, 500, 'INR', t, t, 'cash', null, null,
+      array['30000000-0000-0000-0000-000000000001']::uuid[]);
+    raise exception 'FAIL update with a branch of another company'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid branches', 'update foreign branch message, got ' || sqlerrm; end;
+  select * into a from payment_activity where payment_id = v and action = 'updated';
+  assert a.details->'before'->>'currency' = 'AED' and a.details->'before'->>'reference' = 'REF-1', 'before snapshot';
+  assert a.details->'after'->>'currency' = 'INR' and a.details->'after'->>'note' = 'renewed'
+         and a.details->'after'->'reference' = 'null'::jsonb, 'after snapshot';
+  assert a.details->'after'->'branch_ids' = jsonb_build_array(
+    '30000000-0000-0000-0000-000000000003', '30000000-0000-0000-0000-000000000005'), 'after branch ids sorted';
+
+  perform delete_payment(v);
+  assert not exists (select 1 from payments p where p.id = v), 'payment deleted';
+  assert not exists (select 1 from payment_branches where payment_id = v), 'branch links cascade';
+  assert (select count(*) from payment_activity where payment_id = v) = 3, 'three entries survive the delete';
+  select * into a from payment_activity where payment_id = v and action = 'deleted';
+  assert a.details->'after' = 'null'::jsonb and a.details->'before'->>'note' = 'renewed'
+         and a.actor_email = 'super@x', 'deleted entry keeps the before snapshot';
+  begin perform delete_payment(v);
+    raise exception 'FAIL delete twice'; exception when sqlstate 'P0002' then null; end;
+end $$;
+reset role;
+
+\echo '--- branch_is_paid / get_feedback_form.accepting / submit_feedback guard (India date, inclusive)'
+-- no payment: the form is still returned (so the screen can name the branch) but not accepting
+do $$ begin
+  assert not branch_is_paid('30000000-0000-0000-0000-000000000005'), 'no payment = not paid';
+end $$;
+set role anon;
+do $$ begin
+  assert get_feedback_form('leaf3')->>'branch_name' = 'Leaf Kiosk', 'unpaid form still returned';
+  assert get_feedback_form('leaf3')->'accepting' = 'false'::jsonb, 'no payment = not accepting';
+  begin perform submit_feedback('leaf3', 5, null, null, null);
+    raise exception 'FAIL submit on unpaid branch'; exception when sqlstate '55000' then
+      assert sqlerrm = 'subscription inactive', 'unpaid message, got ' || sqlerrm; end;
+end $$;
+reset role;
+do $$
+declare t date := (now() at time zone 'Asia/Kolkata')::date;
+begin
+  assert not exists (select 1 from feedback_submissions where branch_id = '30000000-0000-0000-0000-000000000005'),
+    'unpaid submit stored nothing';
+  insert into payments (id, company_id, amount, start_date, end_date) values
+    ('70000000-0000-0000-0000-000000000010', '20000000-0000-0000-0000-000000000003', 1, t + 1, t + 10);
+  insert into payment_branches values ('70000000-0000-0000-0000-000000000010', '30000000-0000-0000-0000-000000000005');
+  assert not branch_is_paid('30000000-0000-0000-0000-000000000005'), 'starting tomorrow = not paid';
+  assert get_feedback_form('leaf3')->'accepting' = 'false'::jsonb, 'starting tomorrow = not accepting';
+  update payments set start_date = t - 10, end_date = t - 1 where id = '70000000-0000-0000-0000-000000000010';
+  assert not branch_is_paid('30000000-0000-0000-0000-000000000005'), 'ended yesterday = not paid';
+  assert get_feedback_form('leaf3')->'accepting' = 'false'::jsonb, 'ended yesterday = not accepting';
+  update payments set end_date = t where id = '70000000-0000-0000-0000-000000000010';
+  assert branch_is_paid('30000000-0000-0000-0000-000000000005'), 'ending today = paid';
+  assert get_feedback_form('leaf3')->'accepting' = 'true'::jsonb, 'ending today = accepting';
+  update payments set start_date = t, end_date = t + 30 where id = '70000000-0000-0000-0000-000000000010';
+  assert branch_is_paid('30000000-0000-0000-0000-000000000005'), 'starting today = paid';
+  assert get_feedback_form('leaf3')->'accepting' = 'true'::jsonb, 'starting today = accepting';
+end $$;
+set role anon;
+do $$ begin
+  assert get_feedback_form('leaf3')->'accepting' = 'true'::jsonb, 'paid branch accepting for anon';
+  assert submit_feedback('leaf3', 5, null, null, null) is not null, 'paid branch accepts a submit';
+  begin perform branch_is_paid('30000000-0000-0000-0000-000000000005');
+    raise exception 'FAIL anon branch_is_paid'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+do $$ begin
+  assert (select count(*) from feedback_submissions where branch_id = '30000000-0000-0000-0000-000000000005') = 1,
+    'paid submit stored one row';
+end $$;
+
+\echo '--- payments closed to company, branch and no-profile logins: no rows, write RPCs forbidden'
+do $$ begin
+  assert exists (select 1 from payments) and exists (select 1 from payment_branches) and exists (select 1 from payment_activity),
+    'there are rows to hide';
+end $$;
+create function pg_temp.check_payments_closed(u text) returns void language plpgsql as $$
+declare t date := (now() at time zone 'Asia/Kolkata')::date;
+begin
+  perform pg_temp.as_user(u, 'authenticated');
+  assert (select count(*) from payments) = 0, u || ' sees no payments';
+  assert (select count(*) from payment_branches) = 0, u || ' sees no payment branches';
+  assert (select count(*) from payment_activity) = 0, u || ' sees no payment activity';
+  begin perform record_payment('20000000-0000-0000-0000-000000000003', 10, 'INR', t, t, 'cash', null, null,
+      array['30000000-0000-0000-0000-000000000005']::uuid[]);
+    raise exception 'FAIL % record_payment', u; exception when sqlstate '42501' then
+      assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
+  begin perform update_payment('70000000-0000-0000-0000-000000000010', 10, 'INR', t, t, 'cash', null, null,
+      array['30000000-0000-0000-0000-000000000005']::uuid[]);
+    raise exception 'FAIL % update_payment', u; exception when sqlstate '42501' then
+      assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
+  begin perform delete_payment('70000000-0000-0000-0000-000000000010');
+    raise exception 'FAIL % delete_payment', u; exception when sqlstate '42501' then
+      assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
+  begin insert into payments (company_id, amount, start_date, end_date)
+      values ('20000000-0000-0000-0000-000000000003', 1, t, t);
+    raise exception 'FAIL % direct insert', u; exception when insufficient_privilege then null; end;
+  reset role;
+end $$;
+select pg_temp.check_payments_closed('00000000-0000-0000-0000-0000000000b1');
+select pg_temp.check_payments_closed('00000000-0000-0000-0000-0000000000b5');
+select pg_temp.check_payments_closed('00000000-0000-0000-0000-00000000dead');
+reset role;
+do $$ begin
+  assert exists (select 1 from payments where id = '70000000-0000-0000-0000-000000000010'), 'forbidden calls changed nothing';
+end $$;
+
+\echo '--- subscription_status: scope per role, states active / due_soon / inactive, renewal suppresses due_soon'
+do $$ begin
+  assert not exists (select 1 from pg_proc where proname = 'subscription_status' and 'amount' = any(proargnames)),
+    'status returns no amounts';
+end $$;
+-- leaf3 is covered from today to today + 30
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+do $$
+declare t date := (now() at time zone 'Asia/Kolkata')::date;
+begin
+  assert (select count(*) from subscription_status())
+         = (select count(*) from branches b join companies c on c.id = b.company_id and c.is_active where b.is_active),
+         'super admin sees every active branch of an active company';
+  assert (select state = 'active' and days_left = 30 and paid_through = t + 30
+                 and company_name = 'Leaf Co' and branch_name = 'Leaf Kiosk'
+          from subscription_status() where branch_id = '30000000-0000-0000-0000-000000000005'), 'leaf3 active';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1', 'authenticated');
+do $$ begin
+  assert (select count(*) from subscription_status())
+         = (select count(*) from branches where is_active), 'company login sees its own active branches';
+  assert (select count(*) from subscription_status()) > 0, 'company login has rows';
+  assert not exists (select 1 from subscription_status() where company_id <> '20000000-0000-0000-0000-000000000001'),
+    'company login sees only its company';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000dead', 'authenticated');
+do $$ begin
+  assert (select count(*) from subscription_status()) = 0, 'no profile sees no rows';
+end $$;
+reset role;
+create function pg_temp.check_leaf3_status(exp_state text, exp_days int, exp_through date) returns void
+language plpgsql as $$
+declare r record; n int;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b5', 'authenticated');
+  select count(*) into n from subscription_status();
+  select * into r from subscription_status();
+  reset role;
+  assert n = 1 and r.branch_id = '30000000-0000-0000-0000-000000000005', 'branch login sees only its branch';
+  assert r.state = exp_state, 'state ' || exp_state || ' expected, got ' || coalesce(r.state, 'null');
+  assert r.days_left is not distinct from exp_days, 'days_left ' || coalesce(exp_days::text, 'null')
+    || ' expected, got ' || coalesce(r.days_left::text, 'null');
+  assert r.paid_through is not distinct from exp_through, 'paid_through ' || coalesce(exp_through::text, 'null')
+    || ' expected, got ' || coalesce(r.paid_through::text, 'null');
+end $$;
+do $$
+declare t date := (now() at time zone 'Asia/Kolkata')::date;
+begin
+  perform pg_temp.check_leaf3_status('active', 30, t + 30);
+  update payments set end_date = t + 8 where id = '70000000-0000-0000-0000-000000000010';
+  perform pg_temp.check_leaf3_status('active', 8, t + 8);
+  update payments set end_date = t + 7 where id = '70000000-0000-0000-0000-000000000010';
+  perform pg_temp.check_leaf3_status('due_soon', 7, t + 7);
+  -- a booked renewal starting after the current payment suppresses the reminder
+  insert into payments (id, company_id, amount, start_date, end_date) values
+    ('70000000-0000-0000-0000-000000000011', '20000000-0000-0000-0000-000000000003', 1, t + 8, t + 60);
+  insert into payment_branches values ('70000000-0000-0000-0000-000000000011', '30000000-0000-0000-0000-000000000005');
+  perform pg_temp.check_leaf3_status('active', 60, t + 60);
+  delete from payments where id = '70000000-0000-0000-0000-000000000011';
+  update payments set start_date = t - 10, end_date = t - 1 where id = '70000000-0000-0000-0000-000000000010';
+  perform pg_temp.check_leaf3_status('inactive', null, t - 1);
+  delete from payments where id = '70000000-0000-0000-0000-000000000010';
+  perform pg_temp.check_leaf3_status('inactive', null, null);
+end $$;
+-- an inactive branch drops out of the status list
+update branches set is_active = false where id = '30000000-0000-0000-0000-000000000005';
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+do $$ begin
+  assert not exists (select 1 from subscription_status() where branch_id = '30000000-0000-0000-0000-000000000005'),
+    'inactive branch not listed';
+end $$;
+reset role;
+
+\echo '--- payments cleanup'
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000b5';
+delete from payments where id in (
+  select payment_id from payment_branches where branch_id = '30000000-0000-0000-0000-000000000005');
+delete from payment_activity where company_id = '20000000-0000-0000-0000-000000000003';
+delete from feedback_submissions where branch_id = '30000000-0000-0000-0000-000000000005';
+delete from branches where id = '30000000-0000-0000-0000-000000000005';
+do $$ begin
+  assert not exists (select 1 from profiles where user_id = '00000000-0000-0000-0000-0000000000b5'), 'cleanup login';
+  assert not exists (select 1 from branches where slug = 'leaf3'), 'cleanup branch';
+end $$;
+
 \echo '--- user without profile sees nothing'
 select pg_temp.as_user('00000000-0000-0000-0000-00000000dead', 'authenticated');
 do $$ begin
@@ -2007,4 +2314,248 @@ do $$ begin
       assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
 end $$;
 reset role;
+
+\echo '--- activity_log triggers: company created / edited / archived / restored; no-op writes nothing'
+-- Throwaway company "Doom Co" (d1) with branches doom1 / doom2; everything is removed at the end.
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+insert into companies (id, name, subcategory_id) values
+  ('20000000-0000-0000-0000-0000000000d1', 'Doom Co', '50000000-0000-0000-0000-000000000001');
+do $$ begin
+  assert (select count(*) from activity_log where entity_id = '20000000-0000-0000-0000-0000000000d1') = 1, 'one created row';
+  assert exists (select 1 from activity_log where entity = 'company' and entity_id = '20000000-0000-0000-0000-0000000000d1'
+    and action = 'created' and details = '{"name": "Doom Co"}'::jsonb and entity_name = 'Doom Co'
+    and company_id = '20000000-0000-0000-0000-0000000000d1' and company_name = 'Doom Co'
+    and actor_id = '00000000-0000-0000-0000-0000000000a1' and actor_email = 'super@x'), 'company created row';
+end $$;
+update companies set name = 'Doom Co 2' where id = '20000000-0000-0000-0000-0000000000d1';
+update companies set name = name, is_active = true where id = '20000000-0000-0000-0000-0000000000d1';
+update companies set subcategory_id = '50000000-0000-0000-0000-000000000003' where id = '20000000-0000-0000-0000-0000000000d1';
+update companies set is_active = false where id = '20000000-0000-0000-0000-0000000000d1';
+update companies set is_active = true where id = '20000000-0000-0000-0000-0000000000d1';
+-- one update changing is_active and a field writes one row per kind
+update companies set is_active = false, name = 'Doom Co' where id = '20000000-0000-0000-0000-0000000000d1';
+do $$
+declare d constant uuid := '20000000-0000-0000-0000-0000000000d1';
+begin
+  assert (select count(*) from activity_log where entity_id = d) = 7, 'company rows: no-op wrote nothing, got '
+    || (select count(*) from activity_log where entity_id = d);
+  assert exists (select 1 from activity_log where entity_id = d and action = 'edited'
+    and details = '{"changes": {"name": {"from": "Doom Co", "to": "Doom Co 2"}}}'::jsonb
+    and entity_name = 'Doom Co 2' and actor_email = 'super@x'), 'name edit with from/to';
+  assert exists (select 1 from activity_log where entity_id = d and action = 'edited'
+    and details = '{"changes": {"subcategory_id": {"from": "50000000-0000-0000-0000-000000000001",
+                                                   "to": "50000000-0000-0000-0000-000000000003"}}}'::jsonb),
+    'subcategory edit with from/to';
+  assert exists (select 1 from activity_log where entity_id = d and action = 'edited'
+    and details = '{"changes": {"name": {"from": "Doom Co 2", "to": "Doom Co"}}}'::jsonb), 'edit alongside archive';
+  assert (select count(*) from activity_log where entity_id = d and action = 'archived' and details = '{}'::jsonb) = 2,
+    'two archived rows';
+  assert (select count(*) from activity_log where entity_id = d and action = 'restored') = 1, 'one restored row';
+end $$;
+update companies set is_active = true where id = '20000000-0000-0000-0000-0000000000d1';
+
+\echo '--- activity_log triggers: branch created / edited / archived / restored with the company name'
+insert into branches (id, company_id, name, slug, google_place_id) values
+  ('30000000-0000-0000-0000-0000000000d1', '20000000-0000-0000-0000-0000000000d1', 'Doom One', 'doom1', 'PLACE_DOOM1'),
+  ('30000000-0000-0000-0000-0000000000d2', '20000000-0000-0000-0000-0000000000d1', 'Doom Two', 'doom2', 'PLACE_DOOM2');
+update branches set name = 'Doom One B' where id = '30000000-0000-0000-0000-0000000000d1';
+update branches set google_place_id = 'PLACE_DOOM1B' where id = '30000000-0000-0000-0000-0000000000d1';
+update branches set name = name, slug = 'doom1b' where id = '30000000-0000-0000-0000-0000000000d1';
+update branches set is_active = false where id = '30000000-0000-0000-0000-0000000000d2';
+update branches set is_active = true where id = '30000000-0000-0000-0000-0000000000d2';
+do $$
+declare
+  b1 constant uuid := '30000000-0000-0000-0000-0000000000d1';
+  b2 constant uuid := '30000000-0000-0000-0000-0000000000d2';
+begin
+  assert (select count(*) from activity_log where entity = 'branch' and entity_id in (b1, b2)) = 6,
+    'branch rows: slug-only update wrote nothing';
+  assert not exists (select 1 from activity_log where entity = 'branch' and entity_id in (b1, b2)
+    and (company_id is distinct from '20000000-0000-0000-0000-0000000000d1' or company_name is distinct from 'Doom Co'
+         or actor_email is distinct from 'super@x')), 'branch rows carry company and actor';
+  assert exists (select 1 from activity_log where entity_id = b1 and action = 'created'
+    and details = '{"name": "Doom One"}'::jsonb), 'branch created';
+  assert exists (select 1 from activity_log where entity_id = b1 and action = 'edited'
+    and details = '{"changes": {"name": {"from": "Doom One", "to": "Doom One B"}}}'::jsonb), 'branch name edit';
+  assert exists (select 1 from activity_log where entity_id = b1 and action = 'edited'
+    and details = '{"changes": {"google_place_id": {"from": "PLACE_DOOM1", "to": "PLACE_DOOM1B"}}}'::jsonb),
+    'branch place edit';
+  assert exists (select 1 from activity_log where entity_id = b2 and action = 'archived'), 'branch archived';
+  assert exists (select 1 from activity_log where entity_id = b2 and action = 'restored'), 'branch restored';
+end $$;
+reset role;
+
+\echo '--- Doom Co fixtures: company login, branch login, feedback, payment, keywords'
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-0000000000d1', 'doom@x'),
+  ('00000000-0000-0000-0000-0000000000d2', 'doombranch@x');
+insert into profiles (user_id, role, company_id, branch_id) values
+  ('00000000-0000-0000-0000-0000000000d1', 'business_admin', '20000000-0000-0000-0000-0000000000d1', null),
+  ('00000000-0000-0000-0000-0000000000d2', 'business_admin', '20000000-0000-0000-0000-0000000000d1',
+   '30000000-0000-0000-0000-0000000000d1');
+insert into feedback_submissions (branch_id, company_id, rating) values
+  ('30000000-0000-0000-0000-0000000000d1', '20000000-0000-0000-0000-0000000000d1', 5),
+  ('30000000-0000-0000-0000-0000000000d2', '20000000-0000-0000-0000-0000000000d1', 3);
+insert into company_keywords (company_id, keyword_id, position) values
+  ('20000000-0000-0000-0000-0000000000d1', '60000000-0000-0000-0000-000000000001', 1);
+insert into branch_keywords (branch_id, keyword_id, position) values
+  ('30000000-0000-0000-0000-0000000000d1', '60000000-0000-0000-0000-000000000002', 1);
+-- the branch login's edit is logged with its own email
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000d2', 'authenticated');
+select update_my_branch('Doom One', 'PLACE_DOOM1');
+reset role;
+do $$ begin
+  assert exists (select 1 from activity_log where entity_id = '30000000-0000-0000-0000-0000000000d1' and action = 'edited'
+    and actor_id = '00000000-0000-0000-0000-0000000000d2' and actor_email = 'doombranch@x'
+    and details = '{"changes": {"name": {"from": "Doom One B", "to": "Doom One"},
+                                "google_place_id": {"from": "PLACE_DOOM1B", "to": "PLACE_DOOM1"}}}'::jsonb),
+    'update_my_branch logged with the branch login';
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+select set_config('doom.payment', record_payment('20000000-0000-0000-0000-0000000000d1', 100, 'INR',
+  '2000-01-01', '2000-12-31', 'cash', null, null,
+  array['30000000-0000-0000-0000-0000000000d1', '30000000-0000-0000-0000-0000000000d2']::uuid[])::text, false);
+reset role;
+
+-- every Doom Co row, for "nothing changed" checks
+create function pg_temp.doom_rows() returns int[] language sql as $$
+  select array[
+    (select count(*)::int from companies where id = '20000000-0000-0000-0000-0000000000d1'),
+    (select count(*)::int from branches where company_id = '20000000-0000-0000-0000-0000000000d1'),
+    (select count(*)::int from feedback_submissions where company_id = '20000000-0000-0000-0000-0000000000d1'),
+    (select count(*)::int from payments where company_id = '20000000-0000-0000-0000-0000000000d1'),
+    (select count(*)::int from payment_branches where payment_id = current_setting('doom.payment')::uuid),
+    (select count(*)::int from company_keywords where company_id = '20000000-0000-0000-0000-0000000000d1'),
+    (select count(*)::int from branch_keywords where branch_id in
+      ('30000000-0000-0000-0000-0000000000d1', '30000000-0000-0000-0000-0000000000d2')),
+    (select count(*)::int from profiles where company_id = '20000000-0000-0000-0000-0000000000d1'),
+    (select count(*)::int from auth.users where id in
+      ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000d2'))]
+$$;
+do $$ begin
+  assert pg_temp.doom_rows() = array[1, 2, 2, 1, 2, 1, 1, 2, 2], 'Doom Co fixtures, got ' || pg_temp.doom_rows()::text;
+end $$;
+
+\echo '--- activity_log / list_activity / delete_company closed to company, branch and no-profile logins'
+create function pg_temp.check_activity_closed(u text) returns void language plpgsql as $$
+begin
+  perform pg_temp.as_user(u, 'authenticated');
+  assert (select count(*) from activity_log) = 0, u || ' sees no activity';
+  begin perform list_activity();
+    raise exception 'FAIL % list_activity', u; exception when sqlstate '42501' then
+      assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
+  begin perform delete_company('20000000-0000-0000-0000-0000000000d1', 'Doom Co');
+    raise exception 'FAIL % delete_company', u; exception when sqlstate '42501' then
+      assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
+  begin insert into activity_log (entity, action) values ('company', 'created');
+    raise exception 'FAIL % direct insert', u; exception when insufficient_privilege then null; end;
+  reset role;
+end $$;
+-- archived, so only the role check stops the delete
+update companies set is_active = false where id = '20000000-0000-0000-0000-0000000000d1';
+select pg_temp.check_activity_closed('00000000-0000-0000-0000-0000000000d1');
+select pg_temp.check_activity_closed('00000000-0000-0000-0000-0000000000d2');
+select pg_temp.check_activity_closed('00000000-0000-0000-0000-0000000000b1');
+select pg_temp.check_activity_closed('00000000-0000-0000-0000-00000000dead');
+reset role;
+do $$ begin
+  assert exists (select 1 from activity_log), 'there are rows to hide';
+  assert pg_temp.doom_rows() = array[1, 2, 2, 1, 2, 1, 1, 2, 2], 'forbidden deletes changed nothing';
+end $$;
+update companies set is_active = true where id = '20000000-0000-0000-0000-0000000000d1';
+
+\echo '--- delete_company: unknown, active, wrong name leave everything intact'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+do $$
+declare d constant uuid := '20000000-0000-0000-0000-0000000000d1';
+begin
+  begin perform delete_company('20000000-0000-0000-0000-0000000000ff', 'Doom Co');
+    raise exception 'FAIL unknown company'; exception when sqlstate 'P0002' then
+      assert sqlerrm = 'unknown company', 'unknown company message, got ' || sqlerrm; end;
+  begin perform delete_company(d, 'Doom Co');
+    raise exception 'FAIL active company'; exception when sqlstate '22023' then
+      assert sqlerrm = 'company must be archived', 'archived message, got ' || sqlerrm; end;
+end $$;
+update companies set is_active = false where id = '20000000-0000-0000-0000-0000000000d1';
+do $$
+declare d constant uuid := '20000000-0000-0000-0000-0000000000d1';
+begin
+  begin perform delete_company(d, 'doom co');
+    raise exception 'FAIL wrong case'; exception when sqlstate '22023' then
+      assert sqlerrm = 'name does not match', 'name message, got ' || sqlerrm; end;
+  begin perform delete_company(d, null);
+    raise exception 'FAIL null name'; exception when sqlstate '22023' then
+      assert sqlerrm = 'name does not match', 'name message, got ' || sqlerrm; end;
+end $$;
+reset role;
+do $$ begin
+  assert pg_temp.doom_rows() = array[1, 2, 2, 1, 2, 1, 1, 2, 2], 'failed deletes changed nothing';
+  assert not exists (select 1 from activity_log where action = 'deleted'), 'failed deletes logged nothing';
+end $$;
+
+\echo '--- delete_company: removes everything, logs one row with counts; payment activity survives'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+select delete_company('20000000-0000-0000-0000-0000000000d1', '  Doom Co ');
+reset role;
+do $$
+declare d constant uuid := '20000000-0000-0000-0000-0000000000d1';
+begin
+  assert pg_temp.doom_rows() = array[0, 0, 0, 0, 0, 0, 0, 0, 0], 'all gone, got ' || pg_temp.doom_rows()::text;
+  assert (select count(*) from activity_log where action = 'deleted') = 1, 'one deleted row';
+  assert exists (select 1 from activity_log where entity = 'company' and action = 'deleted' and entity_id = d
+    and company_id = d and company_name = 'Doom Co' and entity_name = 'Doom Co'
+    and actor_id = '00000000-0000-0000-0000-0000000000a1' and actor_email = 'super@x'
+    and details = '{"name": "Doom Co", "branches": ["Doom One", "Doom Two"],
+                    "counts": {"branches": 2, "logins": 2, "feedback": 2, "payments": 1}}'::jsonb), 'deleted row';
+  assert (select count(*) from payment_activity where company_id = d) = 1, 'payment activity survives';
+  -- the other fixtures are untouched
+  assert (select count(*) from companies where id in ('20000000-0000-0000-0000-000000000001',
+    '20000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000003')) = 3, 'other companies kept';
+end $$;
+
+\echo '--- list_activity: payment rows keep the deleted company name; filters, clamp, newest first'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+do $$
+declare
+  d constant uuid := '20000000-0000-0000-0000-0000000000d1';
+  pid constant uuid := current_setting('doom.payment')::uuid;
+  pat timestamptz := (select created_at from payment_activity where payment_id = current_setting('doom.payment')::uuid);
+begin
+  assert exists (select 1 from list_activity(p_company_id => d) l where l.entity = 'payment' and l.entity_id = pid
+    and l.action = 'created' and l.company_name = 'Doom Co' and l.entity_name is null and l.actor_email = 'super@x'
+    and l.details = (select details from payment_activity where payment_id = pid)), 'payment row with deleted company name';
+  -- company: 7 above + restore + archive/restore (closed check) + archive (failure check) = 11; branch: 6 + update_my_branch
+  assert (select count(*) from list_activity(p_company_id => d, p_limit => 200)) = 20,
+    'company 11 + branch 7 + deleted 1 + payment 1, got ' || (select count(*) from list_activity(p_company_id => d, p_limit => 200));
+  assert not exists (select 1 from list_activity(p_company_id => d, p_limit => 200) l where l.company_id is distinct from d),
+    'company filter';
+  assert (select count(*) from list_activity(p_entity => 'payment', p_company_id => d)) = 1, 'payment entity';
+  assert not exists (select 1 from list_activity(p_entity => 'branch', p_limit => 200) l where l.entity <> 'branch'),
+    'entity filter';
+  assert (select count(*) from list_activity(p_entity => 'branch', p_company_id => d)) = 7, 'branch rows of Doom Co';
+  assert (select count(*) from list_activity(p_limit => 1)) = 1, 'limit 1';
+  assert (select count(*) from list_activity(p_limit => 0)) = 1, 'limit clamped up to 1';
+  assert (select count(*) from list_activity(p_limit => null)) = least(50, (select count(*) from activity_log)
+    + (select count(*) from payment_activity)), 'null limit = 50';
+  assert (select count(*) from list_activity(p_limit => 100000)) <= 200, 'limit clamped down to 200';
+  assert not exists (select 1 from list_activity(p_company_id => d, p_before => pat, p_limit => 200) l where l.at >= pat),
+    'before filter';
+  assert not exists (select 1 from list_activity(p_company_id => d, p_before => pat, p_limit => 200) l
+    where l.entity in ('payment') or l.action = 'deleted'), 'before excludes the later rows';
+  assert not exists (
+    select 1 from (select l.at, lag(l.at) over (order by n) as prev
+                   from list_activity(p_limit => 200) with ordinality as l(id, at, entity, entity_id, action, actor_email,
+                     company_id, company_name, entity_name, details, n)) s
+    where s.at > s.prev), 'newest first';
+  assert (select l.entity from list_activity(p_company_id => d) l limit 1) = 'company', 'newest is the delete';
+end $$;
+reset role;
+
+\echo '--- activity cleanup'
+delete from activity_log where company_id = '20000000-0000-0000-0000-0000000000d1';
+delete from payment_activity where company_id = '20000000-0000-0000-0000-0000000000d1';
+do $$ begin
+  assert not exists (select 1 from activity_log where company_id = '20000000-0000-0000-0000-0000000000d1'), 'cleanup activity';
+  assert not exists (select 1 from payment_activity where company_id = '20000000-0000-0000-0000-0000000000d1'), 'cleanup payment activity';
+end $$;
 \echo 'ALL RLS TESTS PASSED'
