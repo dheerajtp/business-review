@@ -7,7 +7,7 @@ import { useNewFeedback } from '../notify/NewFeedbackContext';
 const SUPER = [
   ['Overview', [['/admin', 'Dashboard', 'chart', true], ['/admin/feedback', 'Feedback', 'feedback', false]]],
   ['Set up', [['/admin/categories', 'Categories', 'categories', false], ['/admin/keywords', 'Keywords', 'keywords', false], ['/admin/ai', 'AI review', 'ai', false]]],
-  ['Manage', [['/admin/companies', 'Companies', 'companies', false]]],
+  ['Manage', [['/admin/companies', 'Companies', 'companies', false], ['/admin/activity', 'Activity', 'activity', false]]],
 ];
 const BUSINESS = [
   ['Overview', [['/business', 'Feedback', 'feedback', true]]],
@@ -17,7 +17,9 @@ const BUSINESS = [
 export default function Sidebar({ open, collapsed, onToggleCollapse, onNavigate }) {
   const auth = useAuth();
   const { newCount, newLow } = useNewFeedback();
-  const groups = auth.profile?.role === 'super_admin' ? SUPER : BUSINESS;
+  const groups = auth.profile?.role === 'super_admin' ? SUPER
+    : auth.profile?.branch_id ? [BUSINESS[0], ['Set up', [...BUSINESS[1][1], ['/business/branch', 'My branch', 'companies', false]]]]
+    : BUSINESS;
 
   return (
     <aside className={`sidebar${open ? ' open' : ''}`} id="sidebar" aria-label="Main">

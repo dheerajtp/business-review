@@ -39,7 +39,8 @@ export default function FeedbackPage({ slug }) {
       p_contact: draft.contact,
     });
     setSubmitting(false);
-    if (e) {
+    if (e?.code === '55000') setLoad({ s: 'unavailable' });
+    else if (e) {
       setError(e.code === '22023'
         ? 'Please check your selection and try again'
         : 'We could not send your feedback. Please check your connection and try again.');
@@ -62,6 +63,9 @@ export default function FeedbackPage({ slug }) {
   }
   if (load.s === 'error') {
     return <div className="center"><div><h1>Couldn't load the form</h1><button type="button" className="btn primary" style={{ marginTop: 16 }} onClick={() => setAttempt((a) => a + 1)}>Try again</button></div></div>;
+  }
+  if (load.s === 'unavailable' || load.form.accepting === false) {
+    return <div className="center"><div><h1>Feedback is not available right now</h1><p className="muted" style={{ marginTop: 8 }}>This branch isn't accepting feedback at the moment. Please ask the staff for help.</p></div></div>;
   }
   if (sent) {
     return <div className="center"><div><h1>Thank you</h1><p className="muted" style={{ marginTop: 8 }}>Your feedback for {load.form.branch_name} was sent privately to the team.</p></div></div>;

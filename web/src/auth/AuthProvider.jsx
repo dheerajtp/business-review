@@ -20,7 +20,7 @@ export default function AuthProvider({ children }) {
     if (userId === null) { setProfile(null); return; }
     let live = true;
     setProfile(undefined);
-    supabase.from('profiles').select('role, company_id').eq('user_id', userId).maybeSingle()
+    supabase.from('profiles').select('role, company_id, branch_id').eq('user_id', userId).maybeSingle()
       .then(({ data }) => { if (live) setProfile((data ) ?? null); });
     return () => { live = false; };
   }, [userId]);

@@ -113,12 +113,14 @@ export default function FeedbackListPage() {
             </select>
           </label>
         )}
+        {(isSuper || visibleBranches.length > 1) && (
         <label className="field"><span className="label">Branch</span>
           <select className="select" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
             <option value="">All branches</option>
             {visibleBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </label>
+        )}
         <label className="field"><span className="label">Rating</span>
           <select className="select" value={rating} onChange={(e) => setRating(e.target.value )}>
             <option value="all">All ratings</option>

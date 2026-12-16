@@ -13,8 +13,10 @@ const CategoriesPage = lazy(() => import('./admin/CategoriesPage'));
 const KeywordsPage = lazy(() => import('./admin/KeywordsPage'));
 const AiSettingsPage = lazy(() => import('./admin/AiSettingsPage'));
 const CompaniesPage = lazy(() => import('./admin/CompaniesPage'));
+const ActivityPage = lazy(() => import('./admin/ActivityPage'));
 const CompanyDetailPage = lazy(() => import('./admin/CompanyDetailPage'));
 const BusinessKeywordsPage = lazy(() => import('./business/KeywordsPage'));
+const BranchPage = lazy(() => import('./business/BranchPage'));
 
 export default function App() {
   return (
@@ -35,6 +37,7 @@ export default function App() {
                       <Route path="/admin/keywords" element={<KeywordsPage />} />
                       <Route path="/admin/ai" element={<AiSettingsPage />} />
                       <Route path="/admin/companies" element={<CompaniesPage />} />
+                      <Route path="/admin/activity" element={<ActivityPage />} />
                       <Route path="/admin/companies/:id" element={<CompanyDetailPage />} />
                     </Route>
                   </Route>
@@ -42,6 +45,7 @@ export default function App() {
                     <Route element={<AppShell />}>
                       <Route path="/business" element={<FeedbackListPage />} />
                       <Route path="/business/keywords" element={<BusinessKeywordsPage />} />
+                      <Route path="/business/branch" element={<BranchPage />} />
                     </Route>
                   </Route>
                   <Route path="*" element={<Navigate to="/login" replace />} />

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAuth } from '../auth/AuthContext';
 import BranchKeywordsPicker from '../shared/BranchKeywordsPicker';
 import CompanyKeywordsPicker from '../shared/CompanyKeywordsPicker';
 import EmptyState from '../ui/EmptyState';
@@ -10,6 +11,7 @@ import { errorMessage } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 
 export default function KeywordsPage() {
+  const branchOnly = Boolean(useAuth().profile?.branch_id);
   const { data, error, loading, reload } = useAsync(async () => {
     const [branches, companies] = await Promise.all([
       must(supabase.from('branches').select('id,company_id,name,is_active').order('name')),
@@ -36,8 +38,8 @@ export default function KeywordsPage() {
 
   return (
     <>
-      <PageHead title="Keywords" subtitle="Choose up to 10 keywords customers can pick, for the whole company and optionally per branch." />
-      {data.companyId && (
+      <PageHead title="Keywords" subtitle={branchOnly ? 'Choose up to 10 keywords customers can pick for your branch.' : 'Choose up to 10 keywords customers can pick, for the whole company and optionally per branch.'} />
+      {data.companyId && !branchOnly && (
         <div className="item bkw-card">
           <div className="title">Company keywords</div>
           <p className="muted small ckw-note">Used by every branch that has no override of its own.</p>

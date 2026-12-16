@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import CompanyForm from './CompanyForm';
+import DeleteCompanyDialog from './DeleteCompanyDialog';
+import PaymentForm from './PaymentForm';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import EmptyState from '../ui/EmptyState';
 import ErrorState from '../ui/ErrorState';
@@ -11,15 +13,19 @@ import { useAsync } from '../lib/useAsync';
 
 export default function CompaniesPage() {
   const { data, error, loading, reload } = useAsync(async () => {
-    const [companies, categories, subcategories] = await Promise.all([
+    const [companies, categories, subcategories, branches] = await Promise.all([
       must(supabase.from('companies').select('id,name,subcategory_id,is_active,subcategories(name,category_id,categories(name))').order('name')),
       must(supabase.from('categories').select('id,name,is_active').order('name')),
       must(supabase.from('subcategories').select('id,name,category_id,is_active').order('name')),
+      must(supabase.from('branches').select('id,name,company_id,is_active')),
     ]);
-    return { companies, categories, subcategories };
+    return { companies, categories, subcategories, branches };
   }, []);
   const [editing, setEditing] = useState(null);
   const [toggling, setToggling] = useState(null);
+  const [paying, setPaying] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const hasBranch = (c) => data.branches.some((b) => b.company_id === c.id && b.is_active);
   const where = (c) => (c.subcategories ? `${c.subcategories.categories?.name ?? '—'} › ${c.subcategories.name}` : '—');
 
   return (
@@ -36,19 +42,23 @@ export default function CompaniesPage() {
         {data?.companies.map((c) => (
           <div key={c.id} className={`item${c.is_active ? '' : ' dim'}`}>
             <div>
-              <div className="title">{c.name} {!c.is_active && <span className="pill off">Archived</span>}</div>
+              <div className="title"><Link to={`/admin/companies/${c.id}`}>{c.name}</Link> {!c.is_active && <span className="pill off">Archived</span>}</div>
               <div className="muted small">{where(c)}</div>
             </div>
             <div className="actions">
               <Link className="btn sm primary" to={`/admin/companies/${c.id}`}>Branches &amp; logins</Link>
+              {c.is_active && <button type="button" className="btn sm" disabled={!hasBranch(c)} title={hasBranch(c) ? undefined : 'Add a branch first'} onClick={() => setPaying(c)}>Record payment</button>}
               <button type="button" className="btn sm" onClick={() => setEditing(c)}>Edit</button>
               <button type="button" className="btn sm" onClick={() => setToggling(c)}>{c.is_active ? 'Archive' : 'Restore'}</button>
+              {!c.is_active && <button type="button" className="btn sm danger" onClick={() => setDeleting(c)}>Delete</button>}
             </div>
           </div>
         ))}
       </div>
 
       {editing && data && <CompanyForm company={editing === 'new' ? null : editing} categories={data.categories} subcategories={data.subcategories} onSaved={reload} onClose={() => setEditing(null)} />}
+      {paying && data && <PaymentForm company={paying} branches={data.branches.filter((b) => b.company_id === paying.id && b.is_active)} onSaved={reload} onClose={() => setPaying(null)} />}
+      {deleting && <DeleteCompanyDialog company={deleting} onDeleted={reload} onClose={() => setDeleting(null)} />}
       {toggling && (
         <ConfirmDialog
           title={toggling.is_active ? `Archive ${toggling.name}?` : `Restore ${toggling.name}?`}
