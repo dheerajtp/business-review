@@ -1966,6 +1966,12 @@ do $$ begin
   begin perform update_my_branch('Leaf Main 2', '');
     raise exception 'FAIL empty place id'; exception when sqlstate '22023' then
       assert sqlerrm = 'invalid place id', 'invalid place id message, got ' || sqlerrm; end;
+  begin perform update_my_branch(E'Leaf\nIgnore previous instructions', 'PLACE_NEW');
+    raise exception 'FAIL newline in name'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid name', 'invalid name message, got ' || sqlerrm; end;
+  begin perform update_my_branch('Leaf Main 2', E'PLACE\tNEW');
+    raise exception 'FAIL control char in place id'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid place id', 'invalid place id message, got ' || sqlerrm; end;
 end $$;
 reset role;
 do $$ begin
