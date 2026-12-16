@@ -5,7 +5,7 @@ import { supabase } from '../lib/db';
 import { errorMessage } from '../lib/format';
 
 const count = async (table, id) => {
-  const { count: n, error } = await supabase.from(table).select('id', { count: 'exact', head: true }).eq('company_id', id);
+  const { count: n, error } = await supabase.from(table).select('*', { count: 'exact', head: true }).eq('company_id', id);
   if (error) throw error;
   return n ?? 0;
 };
