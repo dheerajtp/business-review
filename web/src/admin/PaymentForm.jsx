@@ -3,13 +3,14 @@ import Modal from '../ui/Modal';
 import Field from '../ui/Field';
 import { supabase } from '../lib/db';
 import { errorMessage } from '../lib/format';
+import { useCurrency } from '../lib/currency';
 
-const CURRENCIES = ['AED', 'INR', 'USD', 'EUR', 'GBP', 'SAR', 'QAR'];
 const METHODS = [['bank_transfer', 'Bank transfer'], ['cash', 'Cash'], ['cheque', 'Cheque'], ['card', 'Card'], ['upi', 'UPI'], ['other', 'Other']];
 
 export default function PaymentForm({ company, branches, payment, onSaved, onClose }) {
   const [amount, setAmount] = useState(payment ? String(payment.amount) : '');
-  const [currency, setCurrency] = useState(payment?.currency ?? 'INR');
+  const { code, symbol } = useCurrency();
+  const unit = payment?.currency && payment.currency !== code ? payment.currency : symbol;
   const [start, setStart] = useState(payment?.start_date ?? '');
   const [end, setEnd] = useState(payment?.end_date ?? '');
   const [method, setMethod] = useState(payment?.method ?? 'bank_transfer');
@@ -28,7 +29,7 @@ export default function PaymentForm({ company, branches, payment, onSaved, onClo
     setBusy(true);
     setError(null);
     const args = {
-      p_amount: Number(amount), p_currency: currency, p_start: start, p_end: end, p_method: method,
+      p_amount: Number(amount), p_currency: null, p_start: start, p_end: end, p_method: method,
       p_reference: reference.trim() || null, p_note: note.trim() || null, p_branch_ids: [...ids],
     };
     const { error: err } = await supabase.rpc(payment ? 'update_payment' : 'record_payment', payment ? { p_id: payment.id, ...args } : { p_company_id: company.id, ...args });
@@ -41,12 +42,7 @@ export default function PaymentForm({ company, branches, payment, onSaved, onClo
   return (
     <Modal title={payment ? 'Edit payment' : `Record payment for ${company.name}`} onClose={onClose}>
       <form className="stack" onSubmit={save}>
-        <Field label="Amount"><input className="input" type="number" required min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
-        <Field label="Currency">
-          <select className="select" value={currency} onChange={(e) => setCurrency(e.target.value)}>
-            {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </Field>
+        <Field label="Amount"><div className="row" style={{ gap: 8 }}><span className="muted">{unit}</span><input className="input" type="number" required min="0.001" step="0.001" value={amount} onChange={(e) => setAmount(e.target.value)} /></div></Field>
         <Field label="Start date"><input className="input" type="date" required value={start} onChange={(e) => setStart(e.target.value)} /></Field>
         <Field label="End date"><input className="input" type="date" required min={start || undefined} value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
         <Field label="Method">

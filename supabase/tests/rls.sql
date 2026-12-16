@@ -2027,15 +2027,12 @@ begin
   begin perform record_payment(leaf, 0, 'INR', t, t, 'cash', null, null, b3);
     raise exception 'FAIL amount 0'; exception when sqlstate '22023' then
       assert sqlerrm = 'invalid amount', 'amount 0 message, got ' || sqlerrm; end;
-  begin perform record_payment(leaf, 0.004, 'INR', t, t, 'cash', null, null, b3);
+  begin perform record_payment(leaf, 0.0004, 'INR', t, t, 'cash', null, null, b3);
     raise exception 'FAIL amount rounds to 0'; exception when sqlstate '22023' then
       assert sqlerrm = 'invalid amount', 'rounded amount message, got ' || sqlerrm; end;
   begin perform record_payment(leaf, 10000000000, 'INR', t, t, 'cash', null, null, b3);
     raise exception 'FAIL amount too big'; exception when sqlstate '22023' then
       assert sqlerrm = 'invalid amount', 'big amount message, got ' || sqlerrm; end;
-  begin perform record_payment(leaf, 10, 'XYZ', t, t, 'cash', null, null, b3);
-    raise exception 'FAIL bad currency'; exception when sqlstate '22023' then
-      assert sqlerrm = 'invalid currency', 'currency message, got ' || sqlerrm; end;
   begin perform record_payment(leaf, 10, 'INR', t, t, 'paypal', null, null, b3);
     raise exception 'FAIL bad method'; exception when sqlstate '22023' then
       assert sqlerrm = 'invalid method', 'method message, got ' || sqlerrm; end;
@@ -2084,10 +2081,10 @@ declare
   v uuid;
   a record;
 begin
-  -- trimmed text, empty note stored as null, amount rounded, duplicate branch ids merged
-  v := record_payment(leaf, 1234.567, 'AED', t, t + 30, 'upi', '  REF-1  ', '   ',
+  -- bogus p_currency ignored (global KWD applies), trimmed text, empty note stored as null, amount rounded, duplicate branch ids merged
+  v := record_payment(leaf, 1234.567, 'ZZZ', t, t + 30, 'upi', '  REF-1  ', '   ',
     array['30000000-0000-0000-0000-000000000005', '30000000-0000-0000-0000-000000000005']::uuid[]);
-  assert (select amount = 1234.57 and currency = 'AED' and start_date = t and end_date = t + 30 and method = 'upi'
+  assert (select amount = 1234.567 and currency = 'KWD' and start_date = t and end_date = t + 30 and method = 'upi'
                  and reference = 'REF-1' and note is null and company_id = leaf
                  and created_by = '00000000-0000-0000-0000-0000000000a1'
           from payments p where p.id = v), 'recorded fields';
@@ -2097,14 +2094,14 @@ begin
   assert a.action = 'created' and a.company_id = leaf and a.actor_id = '00000000-0000-0000-0000-0000000000a1'
          and a.actor_email = 'super@x', 'created entry with actor';
   assert a.details->'before' = 'null'::jsonb, 'created has no before';
-  assert a.details->'after' = jsonb_build_object('amount', 1234.57, 'currency', 'AED', 'start_date', t,
+  assert a.details->'after' = jsonb_build_object('amount', 1234.567, 'currency', 'KWD', 'start_date', t,
     'end_date', t + 30, 'method', 'upi', 'reference', 'REF-1', 'note', null,
     'branch_ids', jsonb_build_array('30000000-0000-0000-0000-000000000005')), 'created snapshot, got ' || (a.details->'after')::text;
 
   -- update replaces fields and the branch set (sorted in the snapshot)
   perform update_payment(v, 500, 'INR', t - 1, t + 10, 'cash', '', ' renewed ',
     array['30000000-0000-0000-0000-000000000005', '30000000-0000-0000-0000-000000000003']::uuid[]);
-  assert (select amount = 500 and currency = 'INR' and start_date = t - 1 and end_date = t + 10 and method = 'cash'
+  assert (select amount = 500 and currency = 'KWD' and start_date = t - 1 and end_date = t + 10 and method = 'cash'
                  and reference is null and note = 'renewed' and updated_at >= created_at
           from payments p where p.id = v), 'updated fields';
   assert (select array_agg(branch_id order by branch_id) from payment_branches where payment_id = v)
@@ -2115,8 +2112,8 @@ begin
     raise exception 'FAIL update with a branch of another company'; exception when sqlstate '22023' then
       assert sqlerrm = 'invalid branches', 'update foreign branch message, got ' || sqlerrm; end;
   select * into a from payment_activity where payment_id = v and action = 'updated';
-  assert a.details->'before'->>'currency' = 'AED' and a.details->'before'->>'reference' = 'REF-1', 'before snapshot';
-  assert a.details->'after'->>'currency' = 'INR' and a.details->'after'->>'note' = 'renewed'
+  assert a.details->'before'->>'currency' = 'KWD' and a.details->'before'->>'reference' = 'REF-1', 'before snapshot';
+  assert a.details->'after'->>'currency' = 'KWD' and a.details->'after'->>'note' = 'renewed'
          and a.details->'after'->'reference' = 'null'::jsonb, 'after snapshot';
   assert a.details->'after'->'branch_ids' = jsonb_build_array(
     '30000000-0000-0000-0000-000000000003', '30000000-0000-0000-0000-000000000005'), 'after branch ids sorted';
@@ -2588,5 +2585,88 @@ delete from payment_activity where company_id = '20000000-0000-0000-0000-0000000
 do $$ begin
   assert not exists (select 1 from activity_log where company_id = '20000000-0000-0000-0000-0000000000d1'), 'cleanup activity';
   assert not exists (select 1 from payment_activity where company_id = '20000000-0000-0000-0000-0000000000d1'), 'cleanup payment activity';
+end $$;
+\echo '--- app_settings / set_currency (plan 24)'
+insert into branches (id, company_id, name, slug, google_place_id) values
+  ('30000000-0000-0000-0000-000000000005', '20000000-0000-0000-0000-000000000003', 'Leaf Kiosk', 'leaf3', 'PLACE_LEAF3');
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000b5', 'leafkiosk@x');
+insert into profiles (user_id, role, company_id, branch_id) values
+  ('00000000-0000-0000-0000-0000000000b5', 'business_admin', '20000000-0000-0000-0000-000000000003',
+   '30000000-0000-0000-0000-000000000005');
+do $$ begin
+  assert (select count(*) from app_settings) = 1 and
+         (select currency_code = 'KWD' and currency_symbol = 'KD' from app_settings), 'seed row is KWD/KD';
+end $$;
+create function pg_temp.check_settings_closed(u text) returns void language plpgsql as $$
+begin
+  perform pg_temp.as_user(u, 'authenticated');
+  assert (select count(*) from app_settings) = 0, u || ' sees no app_settings';
+  begin perform set_currency('AED', 'x');
+    raise exception 'FAIL % set_currency', u; exception when sqlstate '42501' then
+      assert sqlerrm = 'forbidden', 'forbidden message, got ' || sqlerrm; end;
+  reset role;
+end $$;
+select pg_temp.check_settings_closed('00000000-0000-0000-0000-0000000000b1');
+select pg_temp.check_settings_closed('00000000-0000-0000-0000-0000000000b5');
+select pg_temp.check_settings_closed('00000000-0000-0000-0000-00000000dead');
+
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1', 'authenticated');
+do $$
+declare
+  t date := (now() at time zone 'Asia/Kolkata')::date;
+  leaf constant uuid := '20000000-0000-0000-0000-000000000003';
+  b3 constant uuid[] := array['30000000-0000-0000-0000-000000000005']::uuid[];
+  old_p uuid;
+  new_p uuid;
+  a record;
+begin
+  assert (select count(*) from app_settings) = 1, 'super admin sees the setting';
+  old_p := record_payment(leaf, 10, null, t, t, 'cash', null, null, b3);
+  perform set_currency(' aed ', ' د.إ ');
+  assert (select currency_code = 'AED' and currency_symbol = 'د.إ' from app_settings), 'stored trimmed and upper-cased';
+  assert (select count(*) from activity_log where entity = 'setting') = 1, 'one setting activity row';
+  select * into a from activity_log where entity = 'setting';
+  assert a.action = 'edited' and a.entity_name = 'Currency' and a.company_id is null and a.company_name is null
+         and a.actor_id = '00000000-0000-0000-0000-0000000000a1' and a.actor_email = 'super@x', 'setting entry fields';
+  assert a.details = jsonb_build_object('changes', jsonb_build_object(
+    'currency_code', jsonb_build_object('from', 'KWD', 'to', 'AED'),
+    'currency_symbol', jsonb_build_object('from', 'KD', 'to', 'د.إ'))), 'changes, got ' || a.details::text;
+
+  perform set_currency('AED', 'د.إ');
+  assert (select count(*) from activity_log where entity = 'setting') = 1, 'no change writes no row';
+
+  begin perform set_currency('EURO', 'E');
+    raise exception 'FAIL EURO'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid currency', 'EURO message, got ' || sqlerrm; end;
+  begin perform set_currency('e1', 'E');
+    raise exception 'FAIL e1'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid currency', 'e1 message, got ' || sqlerrm; end;
+  begin perform set_currency('', 'E');
+    raise exception 'FAIL empty code'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid currency', 'empty code message, got ' || sqlerrm; end;
+  begin perform set_currency('AED', '');
+    raise exception 'FAIL empty symbol'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid symbol', 'empty symbol message, got ' || sqlerrm; end;
+  begin perform set_currency('AED', 'ABCDEFG');
+    raise exception 'FAIL long symbol'; exception when sqlstate '22023' then
+      assert sqlerrm = 'invalid symbol', 'long symbol message, got ' || sqlerrm; end;
+
+  new_p := record_payment(leaf, 20, null, t, t, 'cash', null, null, b3);
+  assert (select currency from payments where id = new_p) = 'AED', 'new payment uses AED';
+  assert (select currency from payments where id = old_p) = 'KWD', 'old payment keeps KWD';
+
+  perform set_currency('KWD', 'KD');
+  perform delete_payment(old_p);
+  perform delete_payment(new_p);
+end $$;
+reset role;
+delete from activity_log where entity = 'setting';
+delete from payment_activity where company_id = '20000000-0000-0000-0000-000000000003';
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000b5';
+delete from payment_activity where company_id = '20000000-0000-0000-0000-000000000003';
+delete from branches where id = '30000000-0000-0000-0000-000000000005';
+do $$ begin
+  assert (select currency_code = 'KWD' and currency_symbol = 'KD' from app_settings), 'currency restored';
+  assert not exists (select 1 from activity_log where entity = 'setting'), 'setting activity cleaned';
 end $$;
 \echo 'ALL RLS TESTS PASSED'

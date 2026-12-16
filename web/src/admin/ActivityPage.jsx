@@ -6,7 +6,7 @@ import { must, supabase } from '../lib/db';
 import { errorMessage } from '../lib/format';
 
 const PAGE = 50;
-const TYPES = [['', 'All'], ['payment', 'Payments'], ['company', 'Companies'], ['branch', 'Branches'], ['login', 'Logins']];
+const TYPES = [['', 'All'], ['payment', 'Payments'], ['company', 'Companies'], ['branch', 'Branches'], ['login', 'Logins'], ['setting', 'Settings']];
 
 export default function ActivityPage() {
   const [entity, setEntity] = useState('');

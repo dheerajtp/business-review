@@ -13,6 +13,7 @@ const CategoriesPage = lazy(() => import('./admin/CategoriesPage'));
 const KeywordsPage = lazy(() => import('./admin/KeywordsPage'));
 const AiSettingsPage = lazy(() => import('./admin/AiSettingsPage'));
 const CompaniesPage = lazy(() => import('./admin/CompaniesPage'));
+const SettingsPage = lazy(() => import('./admin/SettingsPage'));
 const ActivityPage = lazy(() => import('./admin/ActivityPage'));
 const CompanyDetailPage = lazy(() => import('./admin/CompanyDetailPage'));
 const BusinessKeywordsPage = lazy(() => import('./business/KeywordsPage'));
@@ -38,6 +39,7 @@ export default function App() {
                       <Route path="/admin/ai" element={<AiSettingsPage />} />
                       <Route path="/admin/companies" element={<CompaniesPage />} />
                       <Route path="/admin/activity" element={<ActivityPage />} />
+                      <Route path="/admin/settings" element={<SettingsPage />} />
                       <Route path="/admin/companies/:id" element={<CompanyDetailPage />} />
                     </Route>
                   </Route>

@@ -1,9 +1,9 @@
 import EmptyState from '../ui/EmptyState';
+import { useCurrency } from '../lib/currency';
 
 export const METHOD_LABELS = { bank_transfer: 'Bank transfer', cash: 'Cash', cheque: 'Cheque', card: 'Card', upi: 'UPI', other: 'Other' };
 export const todayIST = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 export const formatDate = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-export const formatMoney = (amount, currency) => new Intl.NumberFormat('en', { style: 'currency', currency }).format(amount);
 
 function status(p, today) {
   if (p.start_date > today) return ['Upcoming', 'pill'];
@@ -12,6 +12,7 @@ function status(p, today) {
 }
 
 export default function PaymentList({ payments, branches, error, onEdit, onDelete, onAdd }) {
+  const cur = useCurrency();
   if (error) return <p className="alert" role="alert">Couldn't load payments: {error}</p>;
   if (payments.length === 0) {
     return (
@@ -30,7 +31,7 @@ export default function PaymentList({ payments, branches, error, onEdit, onDelet
         return (
           <li key={p.id} className="item">
             <div>
-              <div className="title">{formatMoney(p.amount, p.currency)} <span className={cls}>{label}</span></div>
+              <div className="title">{cur.format(p.amount, p.currency)} <span className={cls}>{label}</span></div>
               <div className="small">{formatDate(p.start_date)} – {formatDate(p.end_date)} · {covered || 'No branches'}</div>
               <div className="small muted">{METHOD_LABELS[p.method] ?? p.method}{p.reference ? ` · ${p.reference}` : ''}</div>
               {p.note && <div className="small muted" title={p.note} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 480 }}>{p.note}</div>}
