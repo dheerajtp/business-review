@@ -2586,6 +2586,7 @@ do $$ begin
   assert not exists (select 1 from activity_log where company_id = '20000000-0000-0000-0000-0000000000d1'), 'cleanup activity';
   assert not exists (select 1 from payment_activity where company_id = '20000000-0000-0000-0000-0000000000d1'), 'cleanup payment activity';
 end $$;
+-- SQL runs without safeupdate here; every UPDATE/DELETE in an RPC still needs a WHERE (plan 25).
 \echo '--- app_settings / set_currency (plan 24)'
 insert into branches (id, company_id, name, slug, google_place_id) values
   ('30000000-0000-0000-0000-000000000005', '20000000-0000-0000-0000-000000000003', 'Leaf Kiosk', 'leaf3', 'PLACE_LEAF3');
