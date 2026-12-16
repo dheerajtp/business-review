@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNewFeedback } from '../notify/NewFeedbackContext';
 import StatsStrip from './StatsStrip';
+import SubscriptionCard from './SubscriptionCard';
 import SubmissionCard from './SubmissionCard';
 import { useAuth } from '../auth/AuthContext';
 import EmptyState from '../ui/EmptyState';
@@ -102,6 +103,7 @@ export default function FeedbackListPage() {
           <button type="button" className="btn sm primary" onClick={() => void showNew()}>Show</button>
         </div>
       )}
+      {!isSuper && <SubscriptionCard />}
       <StatsStrip stats={scoped} />
 
       <div className="filters">

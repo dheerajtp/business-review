@@ -129,6 +129,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pill.warn { background: var(--warn-soft); color: var(--warn-ink); }
 .pill.bad { background: var(--danger-soft); color: var(--danger); }
 .pill.new { background: var(--accent); color: var(--accent-ink); }
+.pill.ok { background: var(--good-soft); color: var(--good); }
 .pill.off { background: var(--line); color: var(--ink-2); }
 
 /* Delta chips (arrow + %) */
@@ -142,6 +143,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .delta-chip.flat { background: var(--panel); color: var(--ink-3); }
 
 /* Cards */
+.plan-card { background: var(--surface); border-radius: var(--r-md); padding: var(--s4); box-shadow: var(--shadow-sm); margin-bottom: var(--s4); }
+.plan-card h2 { margin: 0 0 var(--s2); font-size: 1rem; }
+.plan-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s1) 0; }
+.plan-note { margin-top: var(--s1); }
 .card {
   background: var(--surface);
   border-radius: var(--r-lg);
