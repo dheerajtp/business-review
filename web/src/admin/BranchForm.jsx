@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Modal from '../ui/Modal';
 import Field from '../ui/Field';
 import BranchKeywordsPicker from '../shared/BranchKeywordsPicker';
+import PlaceIdField from '../shared/PlaceIdField';
 import { must, supabase } from '../lib/db';
 import { errorMessage } from '../lib/format';
 
@@ -29,9 +30,7 @@ export default function BranchForm({ companyId, categoryId = null, branch, onSav
     <Modal title={branch ? 'Edit branch' : 'New branch'} onClose={onClose}>
       <form className="stack" onSubmit={save}>
         <Field label="Branch name"><input className="input" required maxLength={120} placeholder="e.g. MG Road" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Google Place ID" hint="Customers are sent to this branch's Google review page. A wrong ID sends them to the wrong listing, so double-check it.">
-          <input className="input mono" required maxLength={300} placeholder="ChIJ…" value={placeId} onChange={(e) => setPlaceId(e.target.value)} />
-        </Field>
+        <PlaceIdField value={placeId} onChange={setPlaceId} />
         {error && <p className="alert" role="alert">{error}</p>}
         <div className="actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
