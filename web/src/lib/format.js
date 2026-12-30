@@ -1,8 +1,13 @@
 const dateTime = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 export const formatDateTime = (iso) => dateTime.format(new Date(iso));
 
-export const googleReviewUrl = (placeId) =>
-  `https://search.google.com/local/writereview?placeid=${encodeURIComponent(placeId)}`;
+// A branch stores either a pasted Google review link or a Place ID. Only these two Google addresses are ever opened as-is.
+const REVIEW_LINK = String.raw`https://(g\.page/|search\.google\.com/local/writereview\?)`;
+export const PLACE_PATTERN = String.raw`${REVIEW_LINK}.+|[A-Za-z0-9_\-]+`;
+export const googleReviewUrl = (place) =>
+  new RegExp(`^${REVIEW_LINK}`).test(place)
+    ? place
+    : `https://search.google.com/local/writereview?placeid=${encodeURIComponent(place)}`;
 
 export const feedbackUrl = (slug) => `${window.location.origin}/f/${slug}`;
 
